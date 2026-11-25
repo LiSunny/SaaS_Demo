@@ -3,7 +3,18 @@
     <div class="hz">
       <!-- ===== 汇总：两组并排（本月排查任务 / 未闭环隐患） ===== -->
       <div class="hz__sums">
-        <div v-for="s in HAZARD_SUMMARIES" :key="s.key" class="hz__sum">
+        <div
+          v-for="s in HAZARD_SUMMARIES"
+          :key="s.key"
+          class="hz__sum"
+          role="button"
+          tabindex="0"
+          :aria-label="`${s.name} ${s.count}${s.unit}，${sumEntryLabel(s.key)}`"
+          :title="sumEntryLabel(s.key)"
+          @click="onSumClick(s.key)"
+          @keyup.enter="onSumClick(s.key)"
+          @keyup.space="onSumClick(s.key)"
+        >
           <div class="hz__sum-head">
             <img class="hz__sum-icon" :src="SUM_ICONS[s.icon]" alt="" />
             <span class="hz__sum-name">{{ s.name }}</span>
@@ -33,16 +44,37 @@
       <!-- ===== 未闭环隐患：分区标题 + 更多入口 ===== -->
       <div class="hz__section">
         <span class="hz__section-title">未闭环隐患</span>
-        <span class="hz__more">更多 ›</span>
+        <button
+          type="button"
+          class="hz__more"
+          title="查看全部未闭环隐患"
+          @click="emit('openHazards')"
+        >
+          更多 ›
+        </button>
       </div>
 
-      <!-- ===== 隐患列表：2 行式（等级角标 + 标题 + 时间 / 位置） ===== -->
+      <!-- ===== 隐患列表：2 行式（等级角标 + 标题 + 时间 / 位置） =====
+           整条可点：点开隐患详情浮层。交互规格与右上「实时警情监控」卡一致
+           （role=button + tabindex + 标题做真按钮 + 回车/空格触发）。 -->
       <div class="hz__list">
-        <div v-for="r in visibleRows" :key="r.key" class="hz__row">
+        <div
+          v-for="r in visibleRows"
+          :key="r.key"
+          class="hz__row"
+          role="button"
+          tabindex="0"
+          :aria-label="`查看隐患详情：${LEVEL_LABEL[r.level]} ${r.title}`"
+          @click="emit('hazardClick', r)"
+          @keyup.enter="emit('hazardClick', r)"
+          @keyup.space="emit('hazardClick', r)"
+        >
           <div class="hz__row-head">
             <span class="hz__row-lead">
               <span class="hz__badge">{{ LEVEL_LABEL[r.level] }}</span>
-              <span class="hz__row-title">{{ r.title }}</span>
+              <button type="button" class="hz__row-title" @click.stop="emit('hazardClick', r)">
+                {{ r.title }}
+              </button>
             </span>
             <span class="hz__row-time">{{ r.time }}</span>
           </div>
@@ -70,11 +102,12 @@
  *            每条 2 行：① 等级角标 + 隐患描述 + 右对齐完整时间戳 ② 位置
  *            行间 1px 虚线（#234972，2-2 虚线）
  *
- * 数据口径：演示值（fire-mock.ts），与本页其它三张卡同一口径。
+ * 数据口径：演示值（../hazard/hazard-data.ts），与本页其它三张卡同一口径。
  *   隐患台账（M1）虽有实装 store，但种子数据挂在 enterprise 1，
- *   本演示账号属 enterprise 2，取不到数；排查任务（M1-7）仍是占位页。
- *   所以本卡不接后台，也不拿 mock 数字冒充台账真值 —— 口径写在
- *   fire-mock.ts 的注释里。
+ *   本演示账号属 enterprise 2，取不到数；排查任务（M1-7）后台仍是占位页。
+ *   所以本卡不接后台，改读大屏自有的「隐患表 + 排查任务表」——
+ *   两块汇总的数字全部由表统计得出（任务数 / 完成 / 未完成、隐患数 / 一般 / 重大），
+ *   百分比也是算出来的，没有手写值。口径与配比写在 hazard-data.ts 的注释里。
  *
  * 与设计稿的四处有意偏离：
  *   1. 等级角标：设计稿按等级分色（一般 #FFA600 橙、重大 #E5523F 红），
@@ -108,9 +141,29 @@
  */
 import { computed } from 'vue'
 import EbikeV2Card from '../EbikeV2Card.vue'
-import { HAZARD_SUMMARIES, HAZARD_ROWS, type HazardLevelKey } from './fire-mock'
+import {
+  HAZARD_SUMMARIES,
+  HAZARD_ROWS,
+  type HazardLevelKey,
+  type HazardRow,
+} from '../hazard/hazard-data'
 import sumTask from '@/assets/bigscreen/ebike-v2/fire/sum-task.png'
 import sumHazard from '@/assets/bigscreen/ebike-v2/fire/sum-hazard.png'
+
+/**
+ * 卡片的下钻入口（三个，全部是页内浮层，不跳路由）
+ *
+ *   openTasks    点汇总块「本月排查任务」→ 排查任务浮层
+ *   openHazards  点汇总块「未闭环隐患」/ 点「更多 ›」→ 未闭环隐患全量浮层
+ *   hazardClick  点列表行 → 隐患详情浮层
+ *
+ * 浮层本体挂在总览页（EbikeMonitorV2），与警情弹窗同一层级。
+ */
+const emit = defineEmits<{
+  openTasks: []
+  openHazards: []
+  hazardClick: [row: HazardRow]
+}>()
 
 /** 汇总图标：直接用设计稿原图导出，不自绘 */
 const SUM_ICONS: Record<string, string> = {
@@ -127,6 +180,17 @@ const LEVEL_LABEL: Record<HazardLevelKey, string> = {
 /** 卡片可见条数：与设计稿一致（第 4 条在设计稿里是被裁掉一行的） */
 const VISIBLE_ROWS = 4
 const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
+
+/** 汇总块的下钻落点说明（同时用作 title 与 aria-label） */
+function sumEntryLabel(key: string): string {
+  return key === 'task' ? '查看本月排查任务明细' : '查看未闭环隐患明细'
+}
+
+/** 点汇总块：按 key 分派到对应浮层 */
+function onSumClick(key: string) {
+  if (key === 'task') emit('openTasks')
+  else emit('openHazards')
+}
 </script>
 
 <style lang="scss" scoped>
@@ -152,7 +216,9 @@ const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
   flex-shrink: 0;
 }
 
-/* 单个指标块：内距 12px 2px、块间距 8px（设计稿 EL-abf40868，无底色） */
+/* 单个指标块：内距 12px 2px、块间距 8px（设计稿 EL-abf40868，无底色）
+   整块可点：点「本月排查任务」进任务浮层、点「未闭环隐患」进隐患浮层。
+   入口提示用 hover 底色 + focus 框，不新增图标、不改版式。 */
 .hz__sum {
   flex: 1 1 0;
   min-width: 0;
@@ -164,6 +230,17 @@ const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
   /* 设计稿给的是 10px 圆角，但该块无底色无描边，圆角不产生可见效果，
      仍按设计稿写上，后续给汇总块加底色时形状已经对 */
   border-radius: vw(10);
+  cursor: pointer;
+  transition: background 0.18s;
+}
+
+.hz__sum:hover {
+  background: rgba(0, 84, 160, 0.18);
+}
+
+.hz__sum:focus-visible {
+  outline: 1px solid rgba(96, 200, 255, 0.6);
+  outline-offset: -1px;
 }
 
 /* 指标名行：图标 + 名称 + ⓘ（间距 4px） */
@@ -318,6 +395,22 @@ const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
   color: #92dbff;
   white-space: nowrap;
   flex-shrink: 0;
+  /* 复位浏览器默认按钮外观（原来是 span，改成 button 后要清掉） */
+  padding: 0 vw(4);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: vw(4);
+  transition: background 0.18s;
+}
+
+.hz__more:hover {
+  background: rgba(0, 84, 160, 0.18);
+}
+
+.hz__more:focus-visible {
+  outline: 1px solid rgba(96, 200, 255, 0.6);
+  outline-offset: 1px;
 }
 
 /* ===== 隐患列表：单容器（设计稿 #80:4573） =====
@@ -353,6 +446,18 @@ const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
   gap: vh(7);
   padding: vh(2) 0;
   border-bottom: 1px dashed #234972;
+  /* 可点：点开隐患详情浮层 */
+  cursor: pointer;
+  transition: background 0.18s;
+}
+
+.hz__row:hover {
+  background: rgba(0, 84, 160, 0.18);
+}
+
+.hz__row:focus-visible {
+  outline: 1px solid rgba(96, 200, 255, 0.6);
+  outline-offset: -1px;
 }
 
 .hz__row-head,
@@ -390,6 +495,13 @@ const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* 标题做成按钮（整行可点的键盘入口）：复位浏览器默认按钮外观 */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .hz__row-time {

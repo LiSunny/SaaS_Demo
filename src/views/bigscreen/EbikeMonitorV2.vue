@@ -28,7 +28,12 @@
         <!-- 右列：实时警情监控（上）/ 隐患排查治理（下） -->
         <div class="col col--right">
           <FireOverviewAlarmPanel class="col__item col__item--top" @alarm-click="openAlarm" />
-          <FireOverviewPassivePanel class="col__item col__item--bottom" />
+          <FireOverviewPassivePanel
+            class="col__item col__item--bottom"
+            @open-tasks="openTaskDialog"
+            @open-hazards="openHazardDialog"
+            @hazard-click="openHazardDetail"
+          />
         </div>
 
         <!-- 模型区悬浮控件：设计稿把两枚控件分置模型区两端 ——
@@ -54,6 +59,16 @@
     <!-- ===== 警情弹窗：点总览页的警情行弹出（设计稿 200:1296） ===== -->
     <EbikeV2AlarmDialog v-model="alarmOpen" :detail="alarmDetail" @confirm="onAlarmConfirm" />
 
+    <!-- ===== 隐患排查治理：列表浮层（未闭环隐患 / 排查任务共用一个组件） ===== -->
+    <EbikeV2HazardTableDialog
+      v-model="hazardTableOpen"
+      v-bind="hazardTableConfig"
+      @row-click="onHazardTableRowClick"
+    />
+
+    <!-- ===== 隐患详情浮层（只读，含流转时间线） ===== -->
+    <EbikeV2HazardDetailDialog v-model="hazardDetailOpen" :hazard="currentHazard" />
+
     <!-- ===== 核实处置反馈 ===== -->
     <Transition name="toast">
       <div v-if="toast" class="ebike-v2__toast">{{ toast }}</div>
@@ -75,6 +90,21 @@ import EbikeV2PoiToggle from './components/ebike-v2/EbikeV2PoiToggle.vue'
 import EbikeV2CleanToggle from './components/ebike-v2/EbikeV2CleanToggle.vue'
 import EbikeV2AgentPanel from './components/ebike-v2/EbikeV2AgentPanel.vue'
 import EbikeV2AlarmDialog from './components/ebike-v2/EbikeV2AlarmDialog.vue'
+import EbikeV2HazardTableDialog from './components/ebike-v2/hazard/EbikeV2HazardTableDialog.vue'
+import EbikeV2HazardDetailDialog from './components/ebike-v2/hazard/EbikeV2HazardDetailDialog.vue'
+import {
+  HAZARD_ABNORMAL_STATUSES,
+  HAZARD_LIST_COLUMNS,
+  HAZARD_LIST_FILTERS,
+  HAZARD_LIST_ROWS,
+  TASK_ABNORMAL_STATUSES,
+  TASK_LIST_COLUMNS,
+  TASK_LIST_FILTERS,
+  TASK_LIST_ROWS,
+  hazardListStats,
+  taskListStats,
+} from './components/ebike-v2/hazard/hazard-dialog'
+import { hazardOf, type HazardRow } from './components/ebike-v2/hazard/hazard-data'
 import EbikeV2RealTimeAlarm from './components/ebike-v2/pages/EbikeV2RealTimeAlarm.vue'
 import EbikeV2SystemMonitor from './components/ebike-v2/pages/EbikeV2SystemMonitor.vue'
 import EbikeV2FireArchive from './components/ebike-v2/pages/EbikeV2FireArchive.vue'
@@ -156,12 +186,108 @@ function openAlarm(row: AlarmRow) {
 const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
-function onAlarmConfirm(payload: AlarmConfirmPayload) {
-  toast.value = `${payload.content}已核实处置：${payload.handle}`
+/** 顶部反馈条（警情核实与占位入口共用一套） */
+function showToast(text: string) {
+  toast.value = text
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => {
     toast.value = ''
   }, 2600)
+}
+
+function onAlarmConfirm(payload: AlarmConfirmPayload) {
+  showToast(`${payload.content}已核实处置：${payload.handle}`)
+}
+
+/**
+ * ===== 隐患排查治理：页内浮层 =====
+ *
+ * 三个入口都在右下角那张卡上（FireOverviewPassivePanel）：
+ *   点「本月排查任务」汇总块 → 排查任务浮层
+ *   点「未闭环隐患」汇总块 / 点「更多 ›」→ 未闭环隐患浮层
+ *   点列表行 → 隐患详情浮层
+ *
+ * 浮层本体挂在总览页，与警情弹窗同一层级：
+ * 不跳路由、不开新标签 —— 值守场景不能把人带离大屏。
+ */
+const hazardTableOpen = ref(false)
+const hazardTableKind = ref<'hazard' | 'task'>('hazard')
+
+/**
+ * 列表浮层配置：未闭环隐患与排查任务共用同一个渲染组件，
+ * 差异全部落在 hazard-dialog.ts 的配置里（列 / 筛选 / 统计 / 异常值）。
+ */
+const hazardTableConfig = computed(() =>
+  hazardTableKind.value === 'task'
+    ? {
+        title: '排查任务',
+        stats: taskListStats(),
+        columns: TASK_LIST_COLUMNS,
+        filters: TASK_LIST_FILTERS,
+        rows: TASK_LIST_ROWS,
+        abnormalValues: TASK_ABNORMAL_STATUSES,
+        searchPlaceholder: '搜索任务编号 / 名称 / 区域',
+      }
+    : {
+        title: '未闭环隐患',
+        stats: hazardListStats(),
+        columns: HAZARD_LIST_COLUMNS,
+        filters: HAZARD_LIST_FILTERS,
+        rows: HAZARD_LIST_ROWS,
+        abnormalValues: HAZARD_ABNORMAL_STATUSES,
+        searchPlaceholder: '搜索编号 / 描述 / 位置',
+      },
+)
+
+/** 隐患详情浮层 */
+const hazardDetailOpen = ref(false)
+const hazardDetailKey = ref('')
+
+/** 当前详情对象（按 key 取，取不到就不显示） */
+const currentHazard = computed(() => hazardOf(hazardDetailKey.value) ?? null)
+
+/** 打开未闭环隐患浮层 */
+function openHazardDialog() {
+  hazardTableKind.value = 'hazard'
+  hazardDetailOpen.value = false
+  hazardTableOpen.value = true
+}
+
+/** 打开排查任务浮层 */
+function openTaskDialog() {
+  hazardTableKind.value = 'task'
+  hazardDetailOpen.value = false
+  hazardTableOpen.value = true
+}
+
+/**
+ * 点卡片上的隐患行 → 详情浮层。
+ *
+ * 同时关掉列表浮层：两个浮层不叠着开，Esc 才只关最上面那层。
+ */
+function openHazardDetail(row: HazardRow) {
+  hazardDetailKey.value = row.key
+  hazardTableOpen.value = false
+  hazardDetailOpen.value = true
+}
+
+/**
+ * 列表浮层里的行点击。
+ *
+ * 隐患行 → 详情浮层；任务行 → 任务详情页本轮不做，给明示反馈，
+ * 不静默无响应（用户会以为是自己点歪了）。
+ */
+function onHazardTableRowClick(row: Record<string, string>) {
+  if (hazardTableKind.value === 'hazard') {
+    const h = hazardOf(row.hazardKey)
+    if (h) {
+      hazardDetailKey.value = h.key
+      hazardTableOpen.value = false
+      hazardDetailOpen.value = true
+      return
+    }
+  }
+  showToast('演示数据，任务详情页暂未实装')
 }
 
 /** ===== 全屏查看（内部 cleanMode）：只留三维模型 ===== */
@@ -175,6 +301,8 @@ function toggleClean() {
   // 进入全屏：收起助手浮层与建筑导航面板，画面上不留任何浮层
   agentOpen.value = false
   alarmOpen.value = false
+  hazardTableOpen.value = false
+  hazardDetailOpen.value = false
   campusRef.value?.togglePoiPanel(false)
 }
 
