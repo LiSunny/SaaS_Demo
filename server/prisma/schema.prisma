@@ -53,6 +53,28 @@ model UserEnterprise {
 }
 
 // ============================================================
+// 短信验证码（验证码登录）
+// 只存登录场景的验证码；用完即置 status=0，不做物理删除（保留发送流水便于排查）
+// ============================================================
+model SmsVerificationCode {
+  id        Int      @id @default(autoincrement())
+  phone     String
+  code      String
+  scene     String   @default("login")   // 场景：login=登录
+  status    Int      @default(1)          // 1=待校验, 0=已使用/已作废/已过期
+  attempts  Int      @default(0)          // 校验失败次数，超上限作废
+  expiresAt DateTime                     // 过期时间
+  usedAt    DateTime?
+  requestIp String   @default("")        // 请求来源 IP（频控用）
+  bizId     String   @default("")        // 阿里云 SendSms 返回的 BizId
+
+  createdAt DateTime @default(now())
+
+  @@index([phone, scene, status])
+  @@index([createdAt])
+}
+
+// ============================================================
 // 内置岗位 → 对应 src/types/position-admin.ts PositionItem / PositionDetail
 // ============================================================
 model Position {

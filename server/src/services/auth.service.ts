@@ -1,7 +1,9 @@
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
+import crypto from 'crypto'
 import { env } from '../config/env.js'
 import db from '../config/db.js'
+import { verifyLoginCode } from './sms.service.js'
 
 const SALT_ROUNDS = 10
 
@@ -12,6 +14,8 @@ export interface LoginInput {
 
 export interface LoginResult {
   token: string
+  /** 验证码登录时为 true：本次是首次用该手机号、自动注册出来的账号 */
+  isNewUser?: boolean
   user: {
     id: number
     phone: string
@@ -19,30 +23,36 @@ export interface LoginResult {
     email: string
     status: number
     systemRole: string | null
+    position?: string | null
+    groups?: string[]
+    enterpriseName?: string | null
   }
 }
 
 /**
- * 用户登录（手机号 + 密码）
+ * 账号可用性校验（停用 / 软删除）
  */
-export async function login(input: LoginInput): Promise<LoginResult> {
-  const user = await db.user.findUnique({
-    where: { phone: input.phone },
-  })
-
-  if (!user) {
-    throw Object.assign(new Error('手机号或密码错误'), { statusCode: 401 })
-  }
-
+function assertUserUsable(user: { status: number; deletedAt: Date | null }): void {
   if (user.status === 0) {
     throw Object.assign(new Error('账号已停用，请联系管理员'), { statusCode: 403 })
   }
-
-  const valid = await bcrypt.compare(input.password, user.password)
-  if (!valid) {
-    throw Object.assign(new Error('手机号或密码错误'), { statusCode: 401 })
+  if (user.deletedAt) {
+    throw Object.assign(new Error('账号不存在，请联系管理员'), { statusCode: 403 })
   }
+}
 
+/**
+ * 签发登录结果（token + 用户信息）
+ * 密码登录与验证码登录共用，保证两种方式返回结构完全一致
+ */
+async function buildLoginResult(user: {
+  id: number
+  phone: string
+  realName: string
+  email: string
+  status: number
+  systemRole: string | null
+}): Promise<LoginResult> {
   // 更新最后登录时间
   await db.user.update({
     where: { id: user.id },
@@ -97,18 +107,64 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       position,
       groups,
       enterpriseName,
-    } as {
-      id: number
-      phone: string
-      realName: string
-      email: string
-      status: number
-      systemRole: string | null
-      position: string | null
-      groups: string[]
-      enterpriseName: string | null
     },
   }
+}
+
+/**
+ * 用户登录（手机号 + 密码）
+ */
+export async function login(input: LoginInput): Promise<LoginResult> {
+  const user = await db.user.findUnique({
+    where: { phone: input.phone },
+  })
+
+  if (!user) {
+    throw Object.assign(new Error('手机号或密码错误'), { statusCode: 401 })
+  }
+
+  assertUserUsable(user)
+
+  const valid = await bcrypt.compare(input.password, user.password)
+  if (!valid) {
+    throw Object.assign(new Error('手机号或密码错误'), { statusCode: 401 })
+  }
+
+  return buildLoginResult(user)
+}
+
+/**
+ * 用户登录（手机号 + 短信验证码）
+ *
+ * 未注册的手机号自动注册为新用户并放行：
+ *   - realName：默认「用户+手机号后 4 位」，可在用户管理中改名
+ *   - password：随机串哈希，仅为满足非空约束，该账号实际只能用验证码登录
+ *   - 无企业归属：登录后进工作台，需由管理员在「用户管理」中挂到企业下才有业务数据
+ */
+export async function loginBySmsCode(phone: string, code: string): Promise<LoginResult> {
+  // 先校验验证码（一次性，校验通过即作废）
+  await verifyLoginCode(phone, code)
+
+  let user = await db.user.findUnique({ where: { phone } })
+  let isNewUser = false
+
+  if (!user) {
+    user = await db.user.create({
+      data: {
+        phone,
+        realName: `用户${phone.slice(-4)}`,
+        password: await bcrypt.hash(crypto.randomBytes(24).toString('hex'), SALT_ROUNDS),
+        status: 1,
+      },
+    })
+    isNewUser = true
+    console.log(`[Auth] 验证码登录自动注册新用户: ${phone} (id=${user.id})`)
+  }
+
+  assertUserUsable(user)
+
+  const result = await buildLoginResult(user)
+  return { ...result, isNewUser }
 }
 
 /**

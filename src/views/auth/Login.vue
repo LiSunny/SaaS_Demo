@@ -213,7 +213,7 @@ import { ElMessage } from 'element-plus/es/components/message/index.mjs'
 import 'element-plus/es/components/message/style/css.mjs'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { loginApi } from '@/api/auth'
+import { loginApi, loginBySmsCodeApi, sendSmsCodeApi } from '@/api/auth'
 import { ACTIVE_DEMO_ACCOUNTS } from '@/config/demo-accounts'
 import { APP_VERSION_LABEL } from '@/config/version'
 import featureMonitor from '@/assets/demo-roles/feature-monitor.svg'
@@ -322,7 +322,7 @@ function switchMode(mode: 'password' | 'sms') {
 }
 
 // 发送短信验证码
-function sendSmsCode() {
+async function sendSmsCode() {
   // 先校验手机号
   const phoneValid = /^1[3-9]\d{9}$/.test(form.phone)
   if (!phoneValid) {
@@ -330,19 +330,29 @@ function sendSmsCode() {
     return
   }
   codeSending.value = true
-  // 模拟发送
-  setTimeout(() => {
-    codeSending.value = false
-    countdown.value = 60
+  try {
+    // 真实下发：后端调阿里云短信服务（失败原因由后端返回，前端统一弹提示）
+    const res = await sendSmsCodeApi(form.phone)
     ElMessage.success('验证码已发送')
-    countdownTimer = setInterval(() => {
-      countdown.value--
-      if (countdown.value <= 0) {
-        if (countdownTimer) clearInterval(countdownTimer)
-        countdownTimer = null
-      }
-    }, 1000)
-  }, 800)
+    startCountdown(res?.resendAfter || 60)
+  } catch (err: any) {
+    errorMsg.value = err?.response?.data?.message || err?.message || '验证码发送失败，请重试'
+  } finally {
+    codeSending.value = false
+  }
+}
+
+/** 启动重发倒计时 */
+function startCountdown(seconds: number) {
+  countdown.value = seconds
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdownTimer = setInterval(() => {
+    countdown.value--
+    if (countdown.value <= 0) {
+      if (countdownTimer) clearInterval(countdownTimer)
+      countdownTimer = null
+    }
+  }, 1000)
 }
 
 // 案例详情页"去体验" → URL参数自动填充并登录
@@ -370,11 +380,13 @@ async function handleLogin() {
   errorMsg.value = ''
 
   try {
-    // 验证码模式：目前暂用密码接口，后续替换为短信登录接口
-    const res = await loginApi({
-      phone: form.phone,
-      password: loginMode.value === 'sms' ? form.smsCode : form.password,
-    })
+    // 两种登录方式走各自的后端接口，成功后拿到的结构完全一致
+    const res = loginMode.value === 'sms'
+      ? await loginBySmsCodeApi(form.phone, form.smsCode)
+      : await loginApi({
+          phone: form.phone,
+          password: form.password,
+        })
 
     userStore.setLogin(res.token, res.user)
     ElMessage.success('登录成功')
