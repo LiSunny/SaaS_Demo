@@ -17,8 +17,11 @@ import { isSmsConfigured, smsConfig } from '../src/config/sms.js'
 import * as smsService from '../src/services/sms.service.js'
 import * as authService from '../src/services/auth.service.js'
 
-/** 测试用手机号（收尾会删除自己创建的那条） */
-const TEST_PHONE = '19999990001'
+/**
+ * 测试用手机号（收尾会删除自己创建的那条）
+ * 可通过环境变量 TEST_PHONE 覆盖，默认用保留测试号段 19999990001
+ */
+const TEST_PHONE = process.env.TEST_PHONE || '19999990001'
 
 /** 打印分节标题 */
 function section(title: string): void {
