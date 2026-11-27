@@ -92,6 +92,7 @@ declare module 'vue' {
     PointStatusDot: typeof import('./src/components/subsystem/PointStatusDot.vue')['default']
     PositionSelect: typeof import('./src/components/business/PositionSelect.vue')['default']
     PositionSwitcher: typeof import('./src/components/base/PositionSwitcher.vue')['default']
+    QrCode: typeof import('./src/components/business/QrCode.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SceneCanvas: typeof import('./src/components/device-facility/SceneCanvas.vue')['default']

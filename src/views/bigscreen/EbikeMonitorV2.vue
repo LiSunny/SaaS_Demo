@@ -115,6 +115,7 @@ import {
   type AlarmConfirmPayload,
   type AlarmDetail,
 } from './components/ebike-v2/fire/alarm-dialog-data'
+import { useAlarmPush } from '@/composables/useAlarmPush'
 import type { AlarmRow } from './components/ebike-v2/fire/fire-mock'
 import { provideCampusModel, type CampusModelApi } from './components/ebike-v2/useCampusModel'
 
@@ -181,6 +182,20 @@ function openAlarm(row: AlarmRow) {
   alarmDetail.value = detailOf(row)
   alarmOpen.value = true
 }
+
+/**
+ * ===== 告警实时推送（SSE） =====
+ *
+ * 服务端有新告警落库时主动推来一条通知，本页据此拉详情并自动弹窗。
+ *
+ * 与手动点列表行走的是同一套 alarmOpen / alarmDetail 状态和同一个弹窗组件，
+ * 手动点行的 openAlarm 逻辑不受影响；弹窗开着时收到新告警会把内容换成新警情
+ * （EbikeV2AlarmDialog 内部已处理处置项重置）。
+ */
+useAlarmPush((detail) => {
+  alarmDetail.value = detail
+  alarmOpen.value = true
+})
 
 /** 核实处置反馈 */
 const toast = ref('')

@@ -1,8 +1,19 @@
 <template>
-  <div class="test-data-page">
+  <div class="test-data-page" :class="{ 'is-narrow': isNarrow }">
     <div class="page-header">
-      <h2>测试数据管理</h2>
-      <span class="page-desc">Agent 数据链测试工具：告警 / 隐患 / 设备 数据的查看与录入（免登录，仅本地 Demo 开放）</span>
+      <div class="page-header__text">
+        <h2>测试数据管理</h2>
+        <span class="page-desc">Agent 数据链测试工具：告警 / 隐患 / 设备 数据的查看与录入（免登录，仅本地 Demo 开放）</span>
+      </div>
+      <el-button v-if="!isNarrow" class="qr-entry" @click="openQrDialog">
+        <Smartphone :size="16" />
+        手机扫码查看
+      </el-button>
+    </div>
+    <div class="page-tip">
+      告警推送到大屏有两条路径：新增告警时勾选「推送到大屏」，或对列表里已有的告警点
+      <b>「推送大屏」</b>（桌面端在操作列，手机端在告警详情页）。服务端会通过 SSE 实时通知
+      <code>/landing/ebike-v2</code>，该页随即自动弹出警情弹窗（无需刷新）。
     </div>
 
     <el-tabs v-model="activeTab" class="data-tabs" @tab-change="onTabChange">
@@ -19,22 +30,58 @@
           <el-button type="primary" @click="loadAlarms(1)">查询</el-button>
           <el-button @click="resetFilter('alarms')">重置</el-button>
           <div class="spacer" />
-          <el-button type="primary" plain @click="openAlarmDialog()">新增告警</el-button>
+          <el-button v-if="!isNarrow" type="primary" plain @click="openAlarmDialog()">新增告警</el-button>
         </div>
-        <el-table :data="alarms.list" v-loading="alarms.loading" border stripe>
+        <!-- 窄屏：卡片列表（点卡片进详情页，推送入口在详情页） -->
+        <div v-if="isNarrow" v-loading="alarms.loading" class="m-cards m-cards--alarms">
+          <div
+            v-for="row in alarms.list"
+            :key="row.id"
+            class="m-card m-card--link"
+            @click="goAlarmDetail(row)"
+          >
+            <div class="m-card__head">
+              <span class="m-card__title">{{ row.point }}</span>
+              <span class="m-card__arrow"><ChevronRight :size="16" /></span>
+            </div>
+            <div class="m-card__tags">
+              <span class="lv" :class="alarmLevelClass(row.level)">{{ row.level }}</span>
+              <span class="m-tag">{{ row.type }}</span>
+              <span class="m-tag">{{ row.status }}</span>
+            </div>
+            <div class="m-card__meta">
+              <span class="m-card__k">所属企业</span>
+              <span class="m-card__v">{{ row.enterpriseName || '—' }}</span>
+              <span class="m-card__k">发生时间</span>
+              <span class="m-card__v">{{ fmtTime(row.occurredAt) }}</span>
+            </div>
+          </div>
+          <el-empty v-if="!alarms.loading && !alarms.list.length" description="暂无告警数据" :image-size="80" />
+        </div>
+        <!-- 宽屏：表格 -->
+        <el-table v-else :data="alarms.list" v-loading="alarms.loading" border stripe>
           <el-table-column prop="point" label="点位" min-width="180" />
           <el-table-column prop="type" label="类型" width="110" />
           <el-table-column prop="level" label="等级" width="90">
-            <template #default="{ row }"><span :class="levelClass(row.level)">{{ row.level }}</span></template>
+            <template #default="{ row }"><span :class="alarmLevelClass(row.level)">{{ row.level }}</span></template>
           </el-table-column>
           <el-table-column prop="status" label="状态" width="90" />
           <el-table-column prop="enterpriseName" label="所属企业" min-width="140" />
           <el-table-column prop="occurredAt" label="发生时间" width="150">
             <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="130" fixed="right">
+          <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openAlarmDialog(row)">编辑</el-button>
+              <el-button
+                link
+                type="success"
+                :loading="pushingId === row.id"
+                title="把这条告警推送到大屏，大屏将自动弹出警情弹窗"
+                @click="pushAlarmToScreen(row)"
+              >
+                推送大屏
+              </el-button>
               <el-button link type="danger" @click="removeAlarm(row)">删除</el-button>
             </template>
           </el-table-column>
@@ -43,7 +90,7 @@
           v-model:current-page="alarms.q.page"
           :page-size="alarms.q.size"
           :total="alarms.total"
-          layout="total, prev, pager, next"
+          :layout="isNarrow ? 'prev, pager, next' : 'total, prev, pager, next'"
           class="fi-pager"
           @current-change="loadAlarms()"
         />
@@ -62,13 +109,34 @@
           <el-button type="primary" @click="loadHazards(1)">查询</el-button>
           <el-button @click="resetFilter('hazards')">重置</el-button>
           <div class="spacer" />
-          <el-button type="primary" plain @click="openHazardDialog()">新增隐患</el-button>
+          <el-button v-if="!isNarrow" type="primary" plain @click="openHazardDialog()">新增隐患</el-button>
         </div>
-        <el-table :data="hazards.list" v-loading="hazards.loading" border stripe>
+        <!-- 窄屏：卡片列表（只读） -->
+        <div v-if="isNarrow" v-loading="hazards.loading" class="m-cards m-cards--hazards">
+          <div v-for="row in hazards.list" :key="row.id" class="m-card">
+            <div class="m-card__head">
+              <span class="m-card__title">{{ row.location }}</span>
+              <span class="lv" :class="alarmLevelClass(row.level)">{{ row.level }}</span>
+            </div>
+            <div class="m-card__tags">
+              <span class="m-tag">{{ row.category }}</span>
+              <span class="m-tag">{{ row.status }}</span>
+            </div>
+            <div class="m-card__meta">
+              <span class="m-card__k">所属企业</span>
+              <span class="m-card__v">{{ row.enterpriseName || '—' }}</span>
+              <span class="m-card__k">发现日期</span>
+              <span class="m-card__v">{{ fmtTime(row.foundAt, true) }}</span>
+            </div>
+          </div>
+          <el-empty v-if="!hazards.loading && !hazards.list.length" description="暂无隐患数据" :image-size="80" />
+        </div>
+        <!-- 宽屏：表格 -->
+        <el-table v-else :data="hazards.list" v-loading="hazards.loading" border stripe>
           <el-table-column prop="location" label="位置" min-width="180" />
           <el-table-column prop="category" label="类别" width="110" />
           <el-table-column prop="level" label="等级" width="90">
-            <template #default="{ row }"><span :class="levelClass(row.level)">{{ row.level }}</span></template>
+            <template #default="{ row }"><span :class="alarmLevelClass(row.level)">{{ row.level }}</span></template>
           </el-table-column>
           <el-table-column prop="status" label="整改状态" width="100" />
           <el-table-column prop="enterpriseName" label="所属企业" min-width="140" />
@@ -86,7 +154,7 @@
           v-model:current-page="hazards.q.page"
           :page-size="hazards.q.size"
           :total="hazards.total"
-          layout="total, prev, pager, next"
+          :layout="isNarrow ? 'prev, pager, next' : 'total, prev, pager, next'"
           class="fi-pager"
           @current-change="loadHazards()"
         />
@@ -105,9 +173,29 @@
           <el-button type="primary" @click="loadDevices(1)">查询</el-button>
           <el-button @click="resetFilter('devices')">重置</el-button>
           <div class="spacer" />
-          <el-button type="primary" plain @click="openDeviceDialog()">新增设备</el-button>
+          <el-button v-if="!isNarrow" type="primary" plain @click="openDeviceDialog()">新增设备</el-button>
         </div>
-        <el-table :data="devices.list" v-loading="devices.loading" border stripe>
+        <!-- 窄屏：卡片列表（只读） -->
+        <div v-if="isNarrow" v-loading="devices.loading" class="m-cards m-cards--devices">
+          <div v-for="row in devices.list" :key="row.id" class="m-card">
+            <div class="m-card__head">
+              <span class="m-card__title">{{ row.name }}</span>
+              <span class="ds" :class="deviceStatusClass(row.status)">{{ row.status }}</span>
+            </div>
+            <div class="m-card__tags">
+              <span class="m-tag">{{ row.type }}</span>
+            </div>
+            <div class="m-card__meta">
+              <span class="m-card__k">所属企业</span>
+              <span class="m-card__v">{{ row.enterpriseName || '—' }}</span>
+              <span class="m-card__k">位置</span>
+              <span class="m-card__v">{{ row.location || '—' }}</span>
+            </div>
+          </div>
+          <el-empty v-if="!devices.loading && !devices.list.length" description="暂无设备数据" :image-size="80" />
+        </div>
+        <!-- 宽屏：表格 -->
+        <el-table v-else :data="devices.list" v-loading="devices.loading" border stripe>
           <el-table-column prop="name" label="设备名称" min-width="180" />
           <el-table-column prop="type" label="类型" width="100" />
           <el-table-column prop="status" label="状态" width="90">
@@ -126,16 +214,50 @@
           v-model:current-page="devices.q.page"
           :page-size="devices.q.size"
           :total="devices.total"
-          layout="total, prev, pager, next"
+          :layout="isNarrow ? 'prev, pager, next' : 'total, prev, pager, next'"
           class="fi-pager"
           @current-change="loadDevices()"
         />
       </el-tab-pane>
     </el-tabs>
 
+    <!-- ===== 手机扫码弹窗 ===== -->
+    <el-dialog v-model="qrDialog.visible" title="手机扫码查看告警" width="400px" align-center>
+      <div class="qr-box">
+        <QrCode :text="shareCurrent" :size="200" />
+        <div class="qr-addr" :title="shareCurrent">{{ shareCurrent }}</div>
+        <div class="qr-actions">
+          <el-button size="small" @click="copyShareAddress">复制地址</el-button>
+          <el-select
+            v-if="shareCandidates.length > 1"
+            :model-value="shareCurrent"
+            size="small"
+            class="qr-switch"
+            placeholder="切换地址"
+            @change="onPickAddress"
+          >
+            <el-option v-for="c in shareCandidates" :key="c" :label="c" :value="c" />
+          </el-select>
+        </div>
+        <div v-if="shareFailed" class="qr-warn">
+          未探测到局域网 IPv4，二维码指向当前访问地址。手机扫码打不开时，请确认手机与本机连的是同一个 WiFi，
+          或改用下面候选地址中的其它项。
+        </div>
+        <div class="qr-hint">
+          扫码后打开的是同一个 <code>/test-data</code> 页面：手机端为只读列表，底部悬浮按钮可快速发告警。
+        </div>
+      </div>
+    </el-dialog>
+
     <!-- ===== 告警弹窗 ===== -->
-    <el-dialog v-model="alarmDialog.visible" :title="alarmDialog.form.id ? '编辑告警' : '新增告警'" width="520px" :close-on-click-modal="false">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="alarmDialog.visible"
+      :title="alarmDialog.form.id ? '编辑告警' : '新增告警'"
+      :width="isNarrow ? '92%' : '520px'"
+      :top="isNarrow ? '6vh' : '15vh'"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="90px" :label-position="isNarrow ? 'top' : 'right'">
         <el-form-item label="点位" required>
           <el-input v-model="alarmDialog.form.point" placeholder="如：教学楼烟感 A-101" />
         </el-form-item>
@@ -162,16 +284,29 @@
             <el-option v-for="e in enterprises" :key="e.id" :label="e.name" :value="e.id" />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="!alarmDialog.form.id" label="推送到大屏">
+          <el-checkbox v-model="alarmDialog.form.pushToScreen" class="push-check">
+            落库后立即推送到大屏，EbikeMonitorV2 自动弹出警情弹窗
+          </el-checkbox>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="alarmDialog.visible = false">取消</el-button>
-        <el-button type="primary" :loading="alarmDialog.saving" @click="saveAlarm">保存</el-button>
+        <el-button type="primary" :loading="alarmDialog.saving" @click="saveAlarm">
+          {{ alarmDialog.form.id ? '保存' : (alarmDialog.form.pushToScreen ? '保存并推送大屏' : '保存') }}
+        </el-button>
       </template>
     </el-dialog>
 
     <!-- ===== 隐患弹窗 ===== -->
-    <el-dialog v-model="hazardDialog.visible" :title="hazardDialog.form.id ? '编辑隐患' : '新增隐患'" width="520px" :close-on-click-modal="false">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="hazardDialog.visible"
+      :title="hazardDialog.form.id ? '编辑隐患' : '新增隐患'"
+      :width="isNarrow ? '92%' : '520px'"
+      :top="isNarrow ? '6vh' : '15vh'"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="90px" :label-position="isNarrow ? 'top' : 'right'">
         <el-form-item label="位置" required>
           <el-input v-model="hazardDialog.form.location" placeholder="如：教学楼 1F 灭火器箱" />
         </el-form-item>
@@ -209,8 +344,14 @@
     </el-dialog>
 
     <!-- ===== 设备弹窗 ===== -->
-    <el-dialog v-model="deviceDialog.visible" :title="deviceDialog.form.id ? '编辑设备' : '新增设备'" width="520px" :close-on-click-modal="false">
-      <el-form label-width="90px">
+    <el-dialog
+      v-model="deviceDialog.visible"
+      :title="deviceDialog.form.id ? '编辑设备' : '新增设备'"
+      :width="isNarrow ? '92%' : '520px'"
+      :top="isNarrow ? '6vh' : '15vh'"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="90px" :label-position="isNarrow ? 'top' : 'right'">
         <el-form-item label="设备名称" required>
           <el-input v-model="deviceDialog.form.name" placeholder="如：教学楼烟感 A-101" />
         </el-form-item>
@@ -238,6 +379,12 @@
         <el-button type="primary" :loading="deviceDialog.saving" @click="saveDevice">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 窄屏：底部悬浮「发告警」快捷入口 -->
+    <button v-if="isNarrow" type="button" class="m-fab" @click="openAlarmDialog()">
+      <Send :size="18" />
+      <span>发告警</span>
+    </button>
   </div>
 </template>
 
@@ -247,12 +394,19 @@ import { ElMessage } from 'element-plus/es/components/message/index.mjs'
 import 'element-plus/es/components/message/style/css.mjs'
 import { ElMessageBox } from 'element-plus/es/components/message-box/index.mjs'
 import 'element-plus/es/components/message-box/style/css.mjs'
+import { Send, Smartphone, ChevronRight } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import QrCode from '@/components/business/QrCode.vue'
+import { useViewport } from '@/composables/useViewport'
+import { useShareAddress } from '@/composables/useShareAddress'
+import { alarmLevelClass, deviceStatusClass, fmtTime } from '@/utils/alarm-display'
 import {
   getEnterprises,
   getAlarms,
   createAlarm,
   updateAlarm,
   deleteAlarm,
+  pushAlarm,
   getHazards,
   createHazard,
   updateHazard,
@@ -339,7 +493,17 @@ const alarmDialog = reactive({
 function openAlarmDialog(row?: any) {
   alarmDialog.form = row
     ? { ...row }
-    : { id: 0, point: '', type: '火警', level: '一般', status: '未处理', occurredAt: new Date().toISOString().slice(0, 19).replace('T', ' '), enterpriseId: undefined }
+    : {
+        id: 0,
+        point: '',
+        type: '火警',
+        level: '一般',
+        status: '未处理',
+        occurredAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        enterpriseId: undefined,
+        // 默认勾选：新增告警即触发大屏弹窗，符合「触发页」用途
+        pushToScreen: true,
+      }
   alarmDialog.visible = true
 }
 async function saveAlarm() {
@@ -348,9 +512,14 @@ async function saveAlarm() {
   alarmDialog.saving = true
   try {
     const payload = { point: f.point, type: f.type, level: f.level, status: f.status, occurredAt: f.occurredAt, enterpriseId: f.enterpriseId }
-    if (f.id) await updateAlarm(f.id, payload)
-    else await createAlarm(payload)
-    ElMessage.success('保存成功')
+    if (f.id) {
+      // 编辑不推送：改历史告警不该让大屏弹窗
+      await updateAlarm(f.id, payload)
+      ElMessage.success('保存成功')
+    } else {
+      await createAlarm({ ...payload, pushToScreen: f.pushToScreen !== false })
+      ElMessage.success(f.pushToScreen !== false ? '保存成功，已推送到大屏' : '保存成功')
+    }
     alarmDialog.visible = false
     loadAlarms()
   } finally {
@@ -362,6 +531,24 @@ async function removeAlarm(row: any) {
   await deleteAlarm(row.id)
   ElMessage.success('已删除')
   loadAlarms()
+}
+
+/**
+ * 把一条已有告警推送到大屏
+ *
+ * 不新建记录：服务端按 id 广播，SSE 推给大屏后大屏自动弹出警情弹窗。
+ * 用于反复演示同一批告警 —— 不用每次都新增一条。
+ */
+const pushingId = ref<number | null>(null)
+async function pushAlarmToScreen(row: any) {
+  if (pushingId.value !== null) return
+  pushingId.value = row.id
+  try {
+    await pushAlarm(row.id)
+    ElMessage.success('已推送，大屏将自动弹出警情')
+  } finally {
+    pushingId.value = null
+  }
 }
 
 // ===== 隐患弹窗 =====
@@ -432,26 +619,68 @@ async function removeDevice(row: any) {
   loadDevices()
 }
 
-// ===== 展示辅助 =====
-function fmtTime(t: string, dateOnly = false) {
-  if (!t) return '—'
-  const s = t.replace('T', ' ').slice(0, dateOnly ? 10 : 16)
-  return s
+// ===== 移动端适配 =====
+// 同一路由 /test-data，窄屏（<768px，与项目既有约定一致）自动切移动布局：
+// 表格 → 只读卡片列表；唯一可写入口是底部悬浮的「发告警」按钮。
+const { isNarrow } = useViewport()
+
+// ===== 手机扫码 =====
+// 地址全自动生成，无需手工填：
+//   本地开发（当前是 localhost）→ 用服务端探测到的局域网 IPv4 + 当前页面端口
+//   正式环境 / 内网 IP 访问   → 直接用当前 origin（当前域名）
+const qrDialog = reactive({ visible: false })
+const {
+  candidates: shareCandidates,
+  current: shareCurrent,
+  failed: shareFailed,
+  load: loadShareAddress,
+  pick: pickShareAddress,
+} = useShareAddress('/test-data')
+
+async function openQrDialog() {
+  qrDialog.visible = true
+  await loadShareAddress()
 }
-function levelClass(level: string) {
-  if (level === '紧急' || level === '重大') return 'lv lv-high'
-  if (level === '重要') return 'lv lv-mid'
-  return 'lv'
+function onPickAddress(url: string) {
+  pickShareAddress(url)
 }
-function deviceStatusClass(status: string) {
-  if (status === '在线') return 'ds ds-on'
-  if (status === '离线') return 'ds ds-off'
-  return 'ds ds-fault'
+async function copyShareAddress() {
+  const text = shareCurrent.value
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('地址已复制')
+    return
+  } catch {
+    /* 非安全上下文下 clipboard API 不可用，走兜底 */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    document.body.removeChild(ta)
+    ElMessage.success('地址已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选中地址复制')
+  }
 }
 
+// ===== 移动端：进详情页 =====
+// 移动端列表页不放推送按钮，推送入口在详情页（桌面端列表页保持原样不变）
+const router = useRouter()
+function goAlarmDetail(row: any) {
+  router.push(`/test-data/alarm/${row.id}`)
+}
+
+// ===== 展示辅助 =====
 onMounted(async () => {
   enterprises.value = await getEnterprises()
   loadAlarms()
+  // 预生成扫码地址：点开弹窗时直接有码，不用等
+  loadShareAddress()
 })
 </script>
 
@@ -465,17 +694,52 @@ onMounted(async () => {
 .page-header {
   margin-bottom: 16px;
   display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.page-header__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   align-items: baseline;
   gap: 12px;
+  flex-wrap: wrap;
 }
 .page-header h2 {
   margin: 0;
   font-size: 20px;
   color: #1e293b;
 }
+.qr-entry {
+  flex: none;
+}
+.qr-entry :deep(span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .page-desc {
   font-size: 13px;
   color: #64748b;
+}
+.page-tip {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid #dbe4f0;
+  background: #eef4ff;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #475569;
+}
+.page-tip code {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #dbe7ff;
+  color: #2563eb;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
 }
 .data-tabs {
   background: #fff;
@@ -539,5 +803,199 @@ onMounted(async () => {
 .ds-fault {
   background: #fef3c7;
   color: #92400e;
+}
+
+/* ===== 手机扫码弹窗 ===== */
+.qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.qr-addr {
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  text-align: center;
+}
+.qr-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.qr-switch {
+  width: 220px;
+}
+.qr-warn {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #ffe0a3;
+  background: #fff7e6;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+}
+.qr-hint {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #64748b;
+  text-align: left;
+}
+.qr-hint code {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #dbe7ff;
+  color: #2563eb;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 11px;
+}
+
+/* ===== 窄屏：卡片列表（只读） ===== */
+.m-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 80px;
+}
+.m-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+.m-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.m-card__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #1e293b;
+  word-break: break-all;
+}
+/* 可点击进入详情页的卡片 */
+.m-card--link {
+  cursor: pointer;
+}
+.m-card--link:active {
+  background: #f8fafc;
+}
+.m-card__arrow {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: #cbd5e1;
+}
+.m-card__tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.m-tag {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 12px;
+}
+.m-card__meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  font-size: 13px;
+  color: #334155;
+}
+.m-card__k {
+  color: #94a3b8;
+}
+.m-card__v {
+  word-break: break-all;
+}
+
+/* ===== 窄屏：底部悬浮「发告警」 ===== */
+.m-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--el-color-primary, #2563eb);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35);
+  cursor: pointer;
+}
+.m-fab:active {
+  transform: scale(0.97);
+}
+
+/* ===== 移动端适配（<768px，与 useViewport 阈值一致） ===== */
+@media (max-width: 767px) {
+  .test-data-page {
+    padding: 12px 12px 88px;
+  }
+  .page-header h2 {
+    font-size: 18px;
+  }
+  .page-desc {
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .page-tip {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .data-tabs {
+    padding: 4px 10px 12px;
+  }
+  .filter-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .fi-kw,
+  .fi-ent,
+  .fi-st {
+    width: 100%;
+  }
+  .spacer {
+    display: none;
+  }
+  .fi-pager {
+    justify-content: center;
+  }
+  /* Element Plus 的 checkbox 是 inline-flex + 不换行，窄屏下说明文字会被截断 */
+  .push-check {
+    height: auto;
+    align-items: flex-start;
+    white-space: normal;
+  }
+  .push-check :deep(.el-checkbox__label) {
+    white-space: normal;
+    line-height: 1.5;
+  }
 }
 </style>

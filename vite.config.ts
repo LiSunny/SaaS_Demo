@@ -81,6 +81,9 @@ export default defineConfig({
   },
   server: {
     port: 3200,
+    // 监听 0.0.0.0：默认只绑 localhost，手机扫二维码后无法用局域网 IP 打开页面。
+    // 告警管理页（/test-data）的「手机扫码查看」依赖这一点。
+    host: true,
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'credentialless',
@@ -89,6 +92,15 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_API_TARGET || 'http://localhost:3201',
         changeOrigin: true,
+        // SSE（text/event-stream）必须关闭代理层缓冲，否则事件会被攒住不下发，
+        // 表现为 EventSource 一直连着但收不到任何事件。
+        configure: (proxy) => {
+          proxy.on('proxyRes', (proxyRes) => {
+            if (proxyRes.headers['content-type']?.includes('text/event-stream')) {
+              proxyRes.headers['x-accel-buffering'] = 'no'
+            }
+          })
+        },
       },
     },
   },

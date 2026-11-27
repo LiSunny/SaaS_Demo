@@ -110,6 +110,13 @@ const router = createRouter({
       component: () => import('@/views/testdata/TestDataPage.vue'),
       meta: { standalone: true },
     },
+    // 告警详情（移动端从列表点进来；推送入口放在详情页，列表页不放按钮）
+    {
+      path: '/test-data/alarm/:id',
+      name: 'TestDataAlarmDetail',
+      component: () => import('@/views/testdata/TestDataAlarmDetail.vue'),
+      meta: { standalone: true },
+    },
 
     // ===== 全屏可视化大屏首页 =====
     {

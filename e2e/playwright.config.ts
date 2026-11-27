@@ -30,7 +30,15 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { browserName: 'chromium' },
+      use: {
+        browserName: 'chromium',
+        // 本机未装 Playwright 自带的 chromium 内核时，用系统 Chrome 跑：
+        //   E2E_BROWSER_CHANNEL=chrome npx playwright test ...
+        // 不设该变量则维持原行为（用 Playwright 自带 chromium）。
+        ...(process.env.E2E_BROWSER_CHANNEL
+          ? { channel: process.env.E2E_BROWSER_CHANNEL as 'chrome' }
+          : {}),
+      },
     },
   ],
 })

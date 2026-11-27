@@ -66,6 +66,10 @@ router.use('/api/user/bigscreens', bigscreenUserRouter)
 import { testDataRouter } from './test-data.routes.js'
 router.use('/api/test-data', testDataRouter)
 
+// ========== 告警实时推送（SSE） ==========
+import { alarmPushRouter } from './alarm-push.routes.js'
+router.use('/api/alarm-push', alarmPushRouter)
+
 // ========== AI Agent ==========
 import { agentUploadRouter } from './agent-upload.routes.js'
 import { agentRouter } from './agent.routes.js'
