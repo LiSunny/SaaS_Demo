@@ -1,8 +1,18 @@
 import crypto from 'crypto'
 import { $OpenApiUtil } from '@alicloud/openapi-core'
-import Dysmsapi, * as $ from '@alicloud/dysmsapi20170525'
+import * as dysms from '@alicloud/dysmsapi20170525'
 import db from '../config/db.js'
 import { smsConfig, isSmsConfigured } from '../config/sms.js'
+
+/**
+ * 阿里云短信 SDK 客户端类
+ *
+ * ⚠️ 该包是 CJS（package.json main = dist/client.js，且 exports.default = Client），
+ * 在 tsx/ESM 运行时下 `import Dysmsapi from '...'` 拿到的是 module.exports 对象而不是类，
+ * 直接 `new Dysmsapi()` 会抛 "Dysmsapi is not a constructor"（tsc 类型检查却能通过）。
+ * 客户端类实际挂在 default.default 上，这里做一层兼容取值。
+ */
+const Dysmsapi: typeof dysms.default = (dysms as any).default?.default ?? (dysms as any).default
 
 /** 登录场景标识 */
 const SCENE_LOGIN = 'login'
@@ -26,10 +36,10 @@ function generateCode(length: number): string {
   return code
 }
 
-let client: Dysmsapi | null = null
+let client: InstanceType<typeof Dysmsapi> | null = null
 
 /** 懒初始化短信客户端，避免未配置时启动报错 */
-function getClient(): Dysmsapi {
+function getClient(): InstanceType<typeof Dysmsapi> {
   if (!client) {
     if (!isSmsConfigured()) {
       throw Object.assign(new Error('短信服务未配置，无法发送验证码'), { statusCode: 500 })
@@ -48,7 +58,7 @@ function getClient(): Dysmsapi {
  * 失败时抛 5xx，并把 SDK 的错误码/信息带出来，便于定位（签名未审核、模板不存在等）
  */
 async function callSendSms(phone: string, code: string): Promise<string> {
-  const request = new $.SendSmsRequest()
+  const request = new dysms.SendSmsRequest()
   request.phoneNumbers = phone
   request.signName = smsConfig.signName
   request.templateCode = smsConfig.templateCode
