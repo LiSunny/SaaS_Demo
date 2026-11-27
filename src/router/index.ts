@@ -94,6 +94,15 @@ const router = createRouter({
       meta: { standalone: true },
     },
 
+    // ===== 智能音响终端（浏览器端语音终端，需登录，无布局） =====
+    // 语音只是交互方式，对话内核与 /agent 完全一致（同一套工具与数据范围过滤）
+    {
+      path: '/voice',
+      name: 'VoiceTerminal',
+      component: () => import('@/views/voice/VoiceTerminalPage.vue'),
+      meta: { standalone: true },
+    },
+
     // ===== 测试数据管理（免登录独立页，Agent 数据链测试工具） =====
     {
       path: '/test-data',

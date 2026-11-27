@@ -69,6 +69,14 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="14" x="4" y="5" rx="2" /><path d="M9.5 5v14" /></svg>
         </button>
         <span class="main-title">{{ currentTitle }}</span>
+        <!-- 语音通话入口：打开语音浮层，与 /voice 终端页复用同一套语音组件 -->
+        <button class="col-expand-btn voice-entry-btn" title="语音通话（说出问题即可查询平台数据）" @click="voiceVisible = true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" x2="12" y1="19" y2="22" />
+          </svg>
+        </button>
         <!-- 深色 / 浅色切换（强制深色或强制浅色时隐藏：嵌在固定主题里不允许再切） -->
         <button v-if="!forceDark && !forceLight" class="theme-toggle" :class="{ light: !isDark }" :title="isDark ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
           <span class="tt-thumb">
@@ -339,6 +347,14 @@
       <img :src="hoverPreviewUrl" alt="预览" />
     </div>
   </Teleport>
+
+  <!-- 语音通话浮层：与 /voice 终端页复用同一套语音组件，不另写变体 -->
+  <VoiceCallPanel
+    v-if="voiceVisible"
+    mode="overlay"
+    :theme="isDark ? 'dark' : 'light'"
+    @close="voiceVisible = false"
+  />
 </template>
 
 <script setup lang="ts">
@@ -351,6 +367,7 @@ import { useAiChatStore, type ChatMessage, type FileUploadResult } from '@/store
 import { useUserStore } from '@/stores/user'
 import { loginApi } from '@/api/auth'
 import { ACTIVE_DEMO_ACCOUNTS, type DemoAccount } from '@/config/demo-accounts'
+import VoiceCallPanel from '@/components/business/VoiceCallPanel.vue'
 
 marked.setOptions({ breaks: true, gfm: true })
 
@@ -458,6 +475,9 @@ watch(() => userStore.isLoggedIn, (loggedIn) => {
 const isDark = ref(
   forceLight.value ? false : forceDark.value ? true : localStorage.getItem('agent_theme') !== 'light',
 )
+
+/** 语音通话浮层是否打开 */
+const voiceVisible = ref(false)
 function toggleTheme() {
   if (forceDark.value || forceLight.value) return
   isDark.value = !isDark.value
@@ -1142,6 +1162,9 @@ function downloadArtifact() {
 
 /* 关闭按钮（仅嵌入大屏浮层）：与折叠按钮同款，悬停转红区分 */
 .close-btn:hover { background: rgba(248, 113, 113, 0.14); color: var(--red); }
+
+/* 语音通话入口：与折叠按钮同款，悬停用强调色区分 */
+.voice-entry-btn:hover { background: var(--accent-soft); color: var(--accent); }
 
 /* 深色 / 浅色切换开关——强调色常驻，让用户一眼看出可交互 */
 .theme-toggle {

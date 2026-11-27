@@ -125,6 +125,27 @@ export const useAiChatStore = defineStore('aiChat', () => {
   const artifacts = ref<Artifact[]>([])  // 产物列表（本次会话产出的可交付物）
   let abortController: AbortController | null = null
 
+  // ===== 流式订阅 =====
+  //
+  // 为什么需要：语音端要把 AI 回复边生成边念出来。
+  // 之前 VoiceChatPanel 是靠 300ms setInterval 轮询 messages 数组拿文本的 ——
+  // 既慢半拍，又会在 SSE 已结束但数组还没刷新时误判「说完了」。
+  // 这里把 SSE 的 token 事件直接推给订阅方，与网络流同频。
+  type StreamListener = (payload: { text: string; done: boolean }) => void
+  const streamListeners = new Set<StreamListener>()
+
+  function notifyStream(payload: { text: string; done: boolean }) {
+    streamListeners.forEach(fn => {
+      try { fn(payload) } catch { /* 单个订阅者出错不影响其他 */ }
+    })
+  }
+
+  /** 订阅流式输出，返回取消订阅函数 */
+  function subscribe(fn: StreamListener): () => void {
+    streamListeners.add(fn)
+    return () => { streamListeners.delete(fn) }
+  }
+
   function toggle() { isOpen.value = !isOpen.value; if (isOpen.value) hasNewMessage.value = false }
   function open() { isOpen.value = true; hasNewMessage.value = false }
   function close() { isOpen.value = false }
@@ -141,6 +162,8 @@ export const useAiChatStore = defineStore('aiChat', () => {
       if (!last.content) last.content = '已取消。'
     }
     isLoading.value = false
+    // 通知订阅者流已结束（否则语音端会一直卡在「正在回复」状态）
+    notifyStream({ text: last?.content || '', done: true })
   }
 
   /** 上传文件到 Agent 服务端 → 解析文本 → 返回结果 */
@@ -221,6 +244,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         aiMsg.content = describeHttpError(response.status, await readErrorMessage(response))
         aiMsg.isStreaming = false
         isLoading.value = false
+        notifyStream({ text: aiMsg.content, done: true })
         return
       }
 
@@ -229,6 +253,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         aiMsg.content = '抱歉，无法读取响应。'
         aiMsg.isStreaming = false
         isLoading.value = false
+        notifyStream({ text: aiMsg.content, done: true })
         return
       }
 
@@ -253,6 +278,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
             if (eventType === 'token' && data.type === 'text' && data.content) {
               rawText += data.content
               messages.value[idx].content = cleanNavJson(rawText)
+              notifyStream({ text: messages.value[idx].content, done: false })
             } else if (eventType === 'action' && data.type === 'navigate' && data.route) {
               window.dispatchEvent(new CustomEvent('agent:navigate', { detail: { route: data.route } }))
             } else if (eventType === 'debug') {
@@ -299,6 +325,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
               // 之前 token 累加产生的"脚注夹中间"状态在此被修正为最终正确顺序。
               rawText = data.text
               messages.value[idx].content = cleanNavJson(rawText)
+              notifyStream({ text: messages.value[idx].content, done: false })
             } else if (eventType === 'error') {
               messages.value[idx].content = data.message || '处理请求时出错'
             }
@@ -315,9 +342,10 @@ export const useAiChatStore = defineStore('aiChat', () => {
     abortController = null
     aiMsg.isStreaming = false
     isLoading.value = false
+    notifyStream({ text: aiMsg.content, done: true })
   }
 
   function reset() { messages.value = []; artifacts.value = []; debugEvents.value = []; thinkingTexts.value = []; isLoading.value = false }
 
-  return { messages, isLoading, isOpen, hasNewMessage, debugEvents, debugOpen, thinkingTexts, artifacts, toggle, open, close, stop, sendMessage, uploadFile, reset }
+  return { messages, isLoading, isOpen, hasNewMessage, debugEvents, debugOpen, thinkingTexts, artifacts, toggle, open, close, stop, sendMessage, uploadFile, reset, subscribe }
 })

@@ -6,13 +6,14 @@
  *   MINOR  95  — feat 且引入新业务代码文件的提交数（.ts/.vue 与脚本）
  *   PATCH  87  — fix 类提交数
  *
- * 本次 MINOR +1 来源：feat(大屏) 隐患排查治理子页面 ——
- * 新增隐患排查治理模块（数据层 hazard-data / 浮层配置 hazard-dialog /
- * 列表浮层 / 详情浮层），隐患数据从 fire-mock.ts 迁出独立成档。
+ * 本次 MINOR +1 来源：feat(语音终端) ——
+ * 新增浏览器端语音终端页（/voice）与语音通话浮层（与 /agent 复用同一套语音组件），
+ * 语音识别时机判断与识别文本整理抽为 speech-text 工具 + 校验脚本。
+ * （上一提交 feat(大屏) 隐患排查治理子页面的 MINOR +1 尚未记入本次一并补齐）
  *
  * 发布时同步更新本文件，并打同名 git tag。
  */
-export const APP_VERSION = '0.94.87'
+export const APP_VERSION = '0.95.87'
 
 /** 展示用版本标识，如 v0.53.59 */
 export const APP_VERSION_LABEL = `v${APP_VERSION}`

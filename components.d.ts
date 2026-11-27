@@ -113,6 +113,8 @@ declare module 'vue' {
     TableSortIcon: typeof import('./src/components/base/TableSortIcon.vue')['default']
     ThemeToggle: typeof import('./src/components/base/ThemeToggle.vue')['default']
     TopologyDiagram: typeof import('./src/components/subsystem/TopologyDiagram.vue')['default']
+    VoiceCallBody: typeof import('./src/components/business/VoiceCallBody.vue')['default']
+    VoiceCallPanel: typeof import('./src/components/business/VoiceCallPanel.vue')['default']
     WidgetCard: typeof import('./src/components/dashboard/WidgetCard.vue')['default']
     WidgetGrid: typeof import('./src/components/dashboard/WidgetGrid.vue')['default']
     WidgetRenderer: typeof import('./src/components/dashboard/WidgetRenderer.vue')['default']
