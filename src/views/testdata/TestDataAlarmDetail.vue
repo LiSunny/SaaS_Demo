@@ -108,7 +108,7 @@
           <el-button type="primary" size="large" class="ad-push" :loading="pushing" @click="pushToScreen">
             推送大屏
           </el-button>
-          <p class="ad-foot__hint">推送后 <code>/landing/ebike-v2</code> 大屏将自动弹出该条警情弹窗</p>
+          <p class="ad-foot__hint">推送后，所属企业匹配的大屏会自动弹出该条警情弹窗</p>
         </div>
       </template>
 

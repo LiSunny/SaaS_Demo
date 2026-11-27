@@ -56,8 +56,7 @@
     <!-- ===== 小尼平安：页内浮层（不跳转路由，深色工作台直接嵌在本页） ===== -->
     <EbikeV2AgentPanel v-if="agentOpen" @close="closeAgent" />
 
-    <!-- ===== 警情弹窗：点总览页的警情行弹出（设计稿 200:1296） ===== -->
-    <EbikeV2AlarmDialog v-model="alarmOpen" :detail="alarmDetail" @confirm="onAlarmConfirm" />
+    <!-- ===== 警情弹窗由公共宿主渲染（StandaloneLayout 里的 BigscreenAlarmHost） ===== -->
 
     <!-- ===== 隐患排查治理：列表浮层（未闭环隐患 / 排查任务共用一个组件） ===== -->
     <EbikeV2HazardTableDialog
@@ -89,7 +88,6 @@ import EbikeV2TimeSwitch from './components/ebike-v2/EbikeV2TimeSwitch.vue'
 import EbikeV2PoiToggle from './components/ebike-v2/EbikeV2PoiToggle.vue'
 import EbikeV2CleanToggle from './components/ebike-v2/EbikeV2CleanToggle.vue'
 import EbikeV2AgentPanel from './components/ebike-v2/EbikeV2AgentPanel.vue'
-import EbikeV2AlarmDialog from './components/ebike-v2/EbikeV2AlarmDialog.vue'
 import EbikeV2HazardTableDialog from './components/ebike-v2/hazard/EbikeV2HazardTableDialog.vue'
 import EbikeV2HazardDetailDialog from './components/ebike-v2/hazard/EbikeV2HazardDetailDialog.vue'
 import {
@@ -110,12 +108,13 @@ import EbikeV2SystemMonitor from './components/ebike-v2/pages/EbikeV2SystemMonit
 import EbikeV2FireArchive from './components/ebike-v2/pages/EbikeV2FireArchive.vue'
 import EbikeV2OperationReport from './components/ebike-v2/pages/EbikeV2OperationReport.vue'
 import { BIGSCREEN_PAGE_BG } from './components/ebike-v2/campusTheme'
+import { detailOf } from './components/ebike-v2/fire/alarm-dialog-data'
+import type { AlarmConfirmPayload } from './components/common/alarm-dialog-data'
 import {
-  detailOf,
-  type AlarmConfirmPayload,
-  type AlarmDetail,
-} from './components/ebike-v2/fire/alarm-dialog-data'
-import { useAlarmPush } from '@/composables/useAlarmPush'
+  closeAlarmPopup,
+  setAlarmConfirmHandler,
+  showAlarmPopup,
+} from './components/common/alarm-popup'
 import type { AlarmRow } from './components/ebike-v2/fire/fire-mock'
 import { provideCampusModel, type CampusModelApi } from './components/ebike-v2/useCampusModel'
 
@@ -171,31 +170,22 @@ function closeAgent() {
 /**
  * ===== 警情弹窗（设计稿 200:1296） =====
  *
- * 弹窗挂在总览页：两张卡的警情行都点得开（消防用水监控 / 实时警情监控），
- * 弹窗内容按警情 key 从 alarm-dialog-data.ts 取 —— 跨系统警情与水系统警情
- * 各走各的详情表，两张卡的内容不会串。
+ * 弹窗本体由公共宿主 BigscreenAlarmHost 渲染（挂在 StandaloneLayout，
+ * 全项目大屏共用一个实例）：手动点行与 SSE 推送写同一份弹窗状态，
+ * 不会出现两层遮罩叠加。跨系统警情与水系统警情各走各的详情表，
+ * 两张卡的内容不会串。
  */
-const alarmOpen = ref(false)
-const alarmDetail = ref<AlarmDetail | null>(null)
-
 function openAlarm(row: AlarmRow) {
-  alarmDetail.value = detailOf(row)
-  alarmOpen.value = true
+  showAlarmPopup(detailOf(row))
 }
 
 /**
  * ===== 告警实时推送（SSE） =====
  *
  * 服务端有新告警落库时主动推来一条通知，本页据此拉详情并自动弹窗。
- *
- * 与手动点列表行走的是同一套 alarmOpen / alarmDetail 状态和同一个弹窗组件，
- * 手动点行的 openAlarm 逻辑不受影响；弹窗开着时收到新告警会把内容换成新警情
- * （EbikeV2AlarmDialog 内部已处理处置项重置）。
+ * 订阅与「当前选中企业」匹配由公共宿主（StandaloneLayout 里的
+ * BigscreenAlarmHost）负责，本页只管弹窗内容与处置反馈。
  */
-useAlarmPush((detail) => {
-  alarmDetail.value = detail
-  alarmOpen.value = true
-})
 
 /** 核实处置反馈 */
 const toast = ref('')
@@ -315,7 +305,7 @@ function toggleClean() {
   if (!cleanMode.value) return
   // 进入全屏：收起助手浮层与建筑导航面板，画面上不留任何浮层
   agentOpen.value = false
-  alarmOpen.value = false
+  closeAlarmPopup()
   hazardTableOpen.value = false
   hazardDetailOpen.value = false
   campusRef.value?.togglePoiPanel(false)
@@ -335,11 +325,16 @@ watch(cleanMode, (v) => {
   document.body.classList.toggle('ebike-clean-mode', v)
 })
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  // 警情弹窗的处置反馈走本页的顶部反馈条（宿主在没有页面回调时才兜底）
+  setAlarmConfirmHandler(onAlarmConfirm)
+})
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   document.body.classList.remove('ebike-clean-mode')
+  setAlarmConfirmHandler(null)
   if (toastTimer) clearTimeout(toastTimer)
 })
 </script>

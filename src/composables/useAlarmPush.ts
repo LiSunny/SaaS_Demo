@@ -3,10 +3,13 @@
  *
  * 职责：订阅服务端 SSE → 按 alarmId 拉告警详情 → 映射成弹窗所需的 AlarmDetail。
  *
- * 与 EbikeV2AlarmDialog 的关系：
- *   弹窗组件与它的演示数据 alarm-dialog-data.ts 都不动。
+ * 企业匹配：SSE 帧自带告警的 enterpriseId，可在拉详情之前判断是否属于本大屏，
+ * 由调用方通过 matchEnterprise 传入判定口径（当前登录用户当前选中的企业）。
+ *
+ * 与警情弹窗的关系：
+ *   弹窗组件与字段类型都在公共目录 components/common/，组件本身不归本 composable 管。
  *   本 composable 独立完成「真实告警记录 → AlarmDetail」的映射，
- *   大屏页把结果塞进已有的 alarmDetail / alarmOpen 状态即可。
+ *   大屏宿主把结果塞进共享弹窗状态即可。
  */
 
 import { onBeforeUnmount, onMounted, ref } from 'vue'
@@ -17,7 +20,7 @@ import type {
   AlarmDeviceInfo,
   AlarmCompanyInfo,
   AlarmTimelineItem,
-} from '@/views/bigscreen/components/ebike-v2/fire/alarm-dialog-data'
+} from '@/views/bigscreen/components/common/alarm-dialog-data'
 
 /** 服务端告警记录（含 device / enterprise 关联） */
 interface AlarmRecord {
@@ -152,6 +155,7 @@ export function toAlarmDetail(a: AlarmRecord): AlarmDetail {
   return {
     key: String(a.id),
     title: titleOf(a.type || ''),
+    enterpriseId: a.enterpriseId,
     company: buildCompany(a),
     timeline: buildTimeline(a),
     device: buildDevice(a),
@@ -172,17 +176,36 @@ export async function fetchAlarmDetail(alarmId: number): Promise<AlarmDetail | n
   }
 }
 
+/** 大屏告警推送订阅的附加选项 */
+export interface AlarmPushOptions {
+  /**
+   * 企业匹配：返回 true 才弹窗。
+   *
+   * SSE 帧自带告警的 enterpriseId，在拉详情之前就能判断，
+   * 因此「本大屏的企业」与「告警的企业」不匹配时可直接跳过，不产生多余请求。
+   *
+   * 不传 = 不做企业过滤（所有企业的告警都弹）。
+   */
+  matchEnterprise?: (enterpriseId: number) => boolean
+}
+
 /**
  * 大屏告警推送订阅
  *
  * @param onDetail 拉到详情并映射成功后回调（弹窗由调用方控制）
+ * @param options 企业匹配等附加条件
  * @returns 停止订阅的函数（供非组件环境手动调用）
  */
-export function useAlarmPush(onDetail: (detail: AlarmDetail) => void) {
+export function useAlarmPush(
+  onDetail: (detail: AlarmDetail) => void,
+  options: AlarmPushOptions = {},
+) {
   const connected = ref(false)
   let stop: (() => void) | null = null
 
   function handleEvent(e: AlarmPushEvent) {
+    // 企业不匹配：本大屏不弹窗，直接丢弃这条通知
+    if (options.matchEnterprise && !options.matchEnterprise(e.enterpriseId)) return
     void fetchAlarmDetail(e.alarmId).then((detail) => {
       if (detail) onDetail(detail)
     })

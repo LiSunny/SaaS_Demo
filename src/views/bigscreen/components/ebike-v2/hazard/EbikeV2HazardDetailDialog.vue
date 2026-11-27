@@ -117,7 +117,7 @@
 /**
  * 隐患详情浮层（只读）
  *
- * 版式与「实时警情弹窗」（EbikeV2AlarmDialog.vue）同一套外壳：
+ * 版式与「实时警情弹窗」（common/BigscreenAlarmDialog.vue）同一套外壳：
  * 径向遮罩 + 居中弹窗 + 标题栏 + 分隔线 + 左右两列卡片。
  *
  * 只读，不做操作：大屏是值守视角，不是作业台 —— 核实 / 派单 / 销号
@@ -129,7 +129,7 @@
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { ShieldAlert } from 'lucide-vue-next'
 import { HAZARD_STATUS_LABEL, type BigscreenHazard } from './hazard-data'
-import closeIcon from '@/assets/bigscreen/ebike-v2/fire/alarm-close.svg'
+import closeIcon from '@/assets/bigscreen/common/alarm-close.svg'
 
 const props = defineProps<{
   /** 显隐 */

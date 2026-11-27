@@ -193,7 +193,11 @@
 
 <script setup lang="ts">
 /**
- * 警情弹窗（EbikeV2 大屏 · 校园总览页）
+ * 警情弹窗（全项目大屏共用）
+ *
+ * 原为 EbikeV2 大屏总览页的专属弹窗，现提到公共目录：
+ * 告警推送到大屏是平台级能力，任何大屏只要「当前选中企业」与告警所属企业匹配，
+ * 都用这一个弹窗呈现（宿主组件 BigscreenAlarmHost 负责订阅与匹配）。
  *
  * 版式按 Figma「林业大学 / 警情弹窗」节点 200:1296 重做（设计稿基准 1920×1080）：
  *
@@ -205,7 +209,7 @@
  *   主体  横向三块：报警单位信息 + 持续报警数据（自适应）| 报警设备信息 422 | 警情处置 422
  *   底部  右对齐主按钮「确认核实处置」（rgba(0,134,228,.9)、圆角 8、36 高）
  *
- * 图标全部取 Figma 原图导出（assets/bigscreen/ebike-v2/fire/alarm-*.svg），不自绘。
+ * 图标全部取 Figma 原图导出（assets/bigscreen/common/alarm-*.svg），不自绘。
  *
  * 与设计稿的偏差（均已在交付说明中列出）：
  *   1. 持续报警数据的时间线：设计稿三条时间/类型沿用同一个组件占位（文本重复），
@@ -220,10 +224,10 @@ import {
   defaultVerifyOf,
   type AlarmConfirmPayload,
   type AlarmDetail,
-} from './fire/alarm-dialog-data'
-import titleIcon from '@/assets/bigscreen/ebike-v2/fire/alarm-title.svg'
-import closeIcon from '@/assets/bigscreen/ebike-v2/fire/alarm-close.svg'
-import videoIcon from '@/assets/bigscreen/ebike-v2/fire/alarm-video.svg'
+} from './alarm-dialog-data'
+import titleIcon from '@/assets/bigscreen/common/alarm-title.svg'
+import closeIcon from '@/assets/bigscreen/common/alarm-close.svg'
+import videoIcon from '@/assets/bigscreen/common/alarm-video.svg'
 
 const props = withDefaults(
   defineProps<{

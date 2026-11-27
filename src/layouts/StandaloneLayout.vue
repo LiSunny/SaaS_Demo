@@ -2,11 +2,14 @@
   <div class="standalone-layout">
     <router-view />
     <AgentFloatingChat />
+    <!-- 告警推送宿主：覆盖全部大屏路由，按当前选中企业匹配后弹警情弹窗 -->
+    <BigscreenAlarmHost />
   </div>
 </template>
 
 <script setup lang="ts">
 import AgentFloatingChat from '@/views/bigscreen/components/AgentFloatingChat.vue'
+import BigscreenAlarmHost from '@/views/bigscreen/components/common/BigscreenAlarmHost.vue'
 </script>
 
 <!-- 全局非 scoped 样式：vw/vh 变量 + overflow 控制 -->

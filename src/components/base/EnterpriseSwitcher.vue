@@ -38,8 +38,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
+import { useCurrentEnterpriseStore } from '@/stores/current-enterprise'
 import { getMyEnterprises } from '@/api/user-admin'
 import { ALL_POSITIONS } from '@/config/positions'
 import type { UserEnterpriseItem } from '@/types/user-admin'
@@ -58,16 +59,15 @@ function getPositionLabel(key: string): string {
   return positionLabelMap[stripped] || key
 }
 
-const STORAGE_KEY_ENT = 'demo-enterprise-id'
-const STORAGE_KEY_POS = 'demo-position-name'
-
 const userStore = useUserStore()
+const entStore = useCurrentEnterpriseStore()
 const open = ref(false)
 const loading = ref(false)
 const enterprises = ref<UserEnterpriseItem[]>([])
 
-const selectedEnterpriseId = ref<number>(loadSelectedEnterpriseId())
-const selectedPosition = ref<string>(loadSelectedPosition())
+/** 当前选中的企业 / 岗位（唯一事实源在 store，其它页面从 store 读） */
+const selectedEnterpriseId = computed(() => entStore.enterpriseId)
+const selectedPosition = computed(() => entStore.position)
 
 // 按企业分组的扁平选项（用于展示）
 const enterpriseGroups = computed(() => enterprises.value)
@@ -84,28 +84,8 @@ const currentLabel = computed(() => {
   return `${ent.enterpriseName} · ${getPositionLabel(selectedPosition.value)}`
 })
 
-function loadSelectedEnterpriseId(): number {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_ENT)
-    return raw ? +raw : 0
-  } catch { return 0 }
-}
-
-function loadSelectedPosition(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEY_POS) || ''
-  } catch { return '' }
-}
-
-function saveSelection(entId: number, pos: string) {
-  localStorage.setItem(STORAGE_KEY_ENT, String(entId))
-  localStorage.setItem(STORAGE_KEY_POS, pos)
-}
-
 function select(enterpriseId: number, position: string) {
-  selectedEnterpriseId.value = enterpriseId
-  selectedPosition.value = position
-  saveSelection(enterpriseId, position)
+  entStore.select(enterpriseId, position)
   open.value = false
 }
 
@@ -121,9 +101,7 @@ async function fetchEnterprises() {
       )
       if (!stillValid) {
         const first = enterprises.value[0]
-        selectedEnterpriseId.value = first.enterpriseId
-        selectedPosition.value = first.positions[0]
-        saveSelection(first.enterpriseId, first.positions[0])
+        entStore.select(first.enterpriseId, first.positions[0])
       }
     }
   } finally {

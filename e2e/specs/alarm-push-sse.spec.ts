@@ -1,10 +1,11 @@
 /**
  * 告警实时推送（SSE）→ 大屏警情弹窗
  *
- * 覆盖新集成的「触发页 → SSE 推送 → EbikeMonitorV2 自动弹窗」闭环：
- * - 触发页新增告警并勾选「推送到大屏」→ 落库成功
- * - 服务端通过 SSE 广播 → 大屏页（另一个标签页）自动弹出警情弹窗，无需任何点击
+ * 覆盖「触发页 → SSE 推送 → 大屏警情弹窗」闭环：
+ * - 触发页新增告警（选好所属企业）→ 落库成功并自动推送
+ * - 服务端通过 SSE 广播 → 大屏页自动弹出警情弹窗，无需任何点击
  * - 弹窗内容取自真实告警记录（类型/等级/设备/单位/时间）
+ * - 企业匹配：告警所属企业 = 当前登录用户当前选中的企业时才弹窗
  * - 弹窗开着时再来一条 → 内容切换到新警情
  * - 关闭大屏页 → 服务端订阅者被清理
  *
@@ -30,7 +31,7 @@ const USER = { phone: '13300001111', password: 'admin123!@#' }
 /** 设计稿目标视口：1920×1080 */
 const VIEWPORT = { width: 1920, height: 1080 }
 
-/** 警情弹窗根节点（EbikeV2AlarmDialog 的遮罩层） */
+/** 警情弹窗根节点（BigscreenAlarmDialog 的遮罩层） */
 const DIALOG = '.ad__mask'
 
 /** 通过 API 写登录态，跳过登录页 */
@@ -51,15 +52,38 @@ async function login(page: import('@playwright/test').Page) {
   )
 }
 
+/** 取全部可用企业（id + 名称） */
+async function enterprises(
+  page: import('@playwright/test').Page,
+): Promise<{ id: number; name: string }[]> {
+  const res = await page.request.get(`${API}/api/test-data/enterprises`)
+  const body = await res.json()
+  return body?.data ?? []
+}
+
 /** 取一个可用企业（id + 名称） */
 async function firstEnterprise(
   page: import('@playwright/test').Page,
 ): Promise<{ id: number; name: string }> {
-  const res = await page.request.get(`${API}/api/test-data/enterprises`)
-  const body = await res.json()
-  const list = body?.data ?? []
+  const list = await enterprises(page)
   if (!list.length) throw new Error('没有可用企业，无法造告警')
-  return { id: list[0].id, name: list[0].name }
+  return list[0]
+}
+
+/**
+ * 把「当前选中的企业」设成指定企业
+ *
+ * 大屏按当前登录用户当前选中的企业匹配告警：企业一致才弹窗。
+ * 顶栏切换器写的就是这个 localStorage 键，测试直接写同口径。
+ */
+async function selectCurrentEnterprise(
+  page: import('@playwright/test').Page,
+  enterpriseId: number,
+): Promise<void> {
+  await page.evaluate((id) => {
+    localStorage.setItem('demo-enterprise-id', String(id))
+    localStorage.setItem('demo-position-name', 'org-admin')
+  }, enterpriseId)
 }
 
 /** 取当前 SSE 订阅者数量 */
@@ -70,7 +94,7 @@ async function subscriberCount(page: import('@playwright/test').Page): Promise<n
 }
 
 /**
- * 在触发页新增一条告警并勾选「推送到大屏」
+ * 在触发页新增一条告警（选好所属企业即自动推送）
  * @returns 新建的告警 id
  */
 async function triggerAlarm(
@@ -126,10 +150,7 @@ async function triggerAlarm(
   if (!picked) throw new Error('未能在企业下拉里选中选项')
   await page.waitForTimeout(400)
 
-  // 勾选「推送到大屏」（默认已勾，这里显式确认一次）
-  const push = dialog.locator('.el-checkbox', { hasText: '推送到大屏' })
-  if (!(await push.locator('input').isChecked())) await push.click()
-
+  // 选了所属企业即推送，不需要额外勾选
   await dialog.getByRole('button', { name: /保存/ }).click()
   await expect(page.getByText(/保存成功/).first()).toBeVisible()
 
@@ -147,9 +168,15 @@ test.describe('告警实时推送 → 大屏警情弹窗', () => {
   test('触发页新增告警后，大屏自动弹出警情弹窗', async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT })
 
+    // 先定企业：大屏按「当前选中企业」匹配告警
+    const trigger = await context.newPage()
+    await login(trigger)
+    const ent = await firstEnterprise(trigger)
+
     // 大屏标签页（订阅 SSE）
     const screen = await context.newPage()
     await login(screen)
+    await selectCurrentEnterprise(screen, ent.id)
     await screen.goto(`${FE}/landing/ebike-v2`)
     await expect(screen.locator('.ebike-v2').first()).toBeVisible()
 
@@ -158,10 +185,6 @@ test.describe('告警实时推送 → 大屏警情弹窗', () => {
       .poll(() => subscriberCount(screen), { timeout: 15000 })
       .toBeGreaterThan(0)
 
-    // 触发页标签页（造告警）
-    const trigger = await context.newPage()
-    await login(trigger)
-    const ent = await firstEnterprise(trigger)
     const point = `E2E火警-${Date.now()}`
 
     await triggerAlarm(trigger, {
@@ -187,23 +210,64 @@ test.describe('告警实时推送 → 大屏警情弹窗', () => {
     await context.close()
   })
 
-  test('对已有告警点「推送大屏」，大屏直接弹窗（不新增记录）', async ({ browser }) => {
+  test('告警所属企业与当前选中企业不一致时，大屏不弹窗', async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT })
 
-    // 大屏标签页（订阅 SSE）
+    const trigger = await context.newPage()
+    await login(trigger)
+    const list = await enterprises(trigger)
+    test.skip(list.length < 2, '库里只有一个企业，无法构造「企业不匹配」场景')
+    const entA = list[0]
+    const entB = list[1]
+
+    // 大屏当前选中的企业 = A
     const screen = await context.newPage()
     await login(screen)
+    await selectCurrentEnterprise(screen, entA.id)
     await screen.goto(`${FE}/landing/ebike-v2`)
     await expect(screen.locator('.ebike-v2').first()).toBeVisible()
     await expect
       .poll(() => subscriberCount(screen), { timeout: 15000 })
       .toBeGreaterThan(0)
 
+    // 告警却属于 B —— 落库即推送，但企业不匹配，大屏不弹窗
+    const point = `E2E企业不匹配-${Date.now()}`
+    const res = await trigger.request.post(`${API}/api/test-data/alarms`, {
+      data: {
+        point,
+        type: '火警',
+        level: '紧急',
+        status: '未处理',
+        occurredAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        enterpriseId: entB.id,
+      },
+    })
+    expect(res.ok()).toBeTruthy()
+
+    await screen.waitForTimeout(3000)
+    await expect(screen.locator(DIALOG)).toHaveCount(0)
+
+    await context.close()
+  })
+
+  test('对已有告警点「推送大屏」，大屏直接弹窗（不新增记录）', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: VIEWPORT })
+
     // 触发页标签页：先造一条告警（不推送），再对已有告警点「推送大屏」
     const trigger = await context.newPage()
     await login(trigger)
     const ent = await firstEnterprise(trigger)
     const point = `E2E推送已有-${Date.now()}`
+
+    // 大屏标签页（订阅 SSE）
+    const screen = await context.newPage()
+    await login(screen)
+    await selectCurrentEnterprise(screen, ent.id)
+    await screen.goto(`${FE}/landing/ebike-v2`)
+    await expect(screen.locator('.ebike-v2').first()).toBeVisible()
+    await expect
+      .poll(() => subscriberCount(screen), { timeout: 15000 })
+      .toBeGreaterThan(0)
 
     const created = await trigger.request.post(`${API}/api/test-data/alarms`, {
       data: {
@@ -242,21 +306,22 @@ test.describe('告警实时推送 → 大屏警情弹窗', () => {
     await context.close()
   })
 
-  test('未勾选「推送到大屏」时，大屏不弹窗', async ({ browser }) => {
+  test('落库时不推送（pushToScreen=false），大屏不弹窗', async ({ browser }) => {
     const context = await browser.newContext({ viewport: VIEWPORT })
-
-    const screen = await context.newPage()
-    await login(screen)
-    await screen.goto(`${FE}/landing/ebike-v2`)
-    await expect(screen.locator('.ebike-v2').first()).toBeVisible()
-    await expect
-      .poll(() => subscriberCount(screen), { timeout: 15000 })
-      .toBeGreaterThan(0)
 
     const trigger = await context.newPage()
     await login(trigger)
     const ent = await firstEnterprise(trigger)
     const point = `E2E不推送-${Date.now()}`
+
+    const screen = await context.newPage()
+    await login(screen)
+    await selectCurrentEnterprise(screen, ent.id)
+    await screen.goto(`${FE}/landing/ebike-v2`)
+    await expect(screen.locator('.ebike-v2').first()).toBeVisible()
+    await expect
+      .poll(() => subscriberCount(screen), { timeout: 15000 })
+      .toBeGreaterThan(0)
 
     // 直接走 API 落库，明确不推送
     const res = await trigger.request.post(`${API}/api/test-data/alarms`, {

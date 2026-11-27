@@ -1,5 +1,5 @@
 /**
- * 警情弹窗 · 演示数据
+ * 警情弹窗 · 演示数据（ebike-v2 总览页）
  *
  * 口径说明：
  *   - 报警单位信息：全校同一法人单位（林业大学雄安校区），全表共用一份。
@@ -11,86 +11,17 @@
  *   首次报警时间 = 持续报警时间线的最后一条
  *   告警值 / 设备编码 取设备档案里的登记值，未登记的写「-」。
  *
- * 接口接入后只替换本文件，组件不动。
+ * 弹窗本体与字段类型在公共目录 components/common/：
+ *   字段类型 / 核实处置选项 → common/alarm-dialog-data.ts
+ *   弹窗组件               → common/BigscreenAlarmDialog.vue
+ * 本文件只留本大屏的演示数据；接口接入后只替换本文件，组件不动。
  */
 
-/** 报警单位信息 */
-export interface AlarmCompanyInfo {
-  /** 企业名称 */
-  name: string
-  /** 企业标签 */
-  tag: string
-  /** 企业类型 */
-  type: string
-  /** 风险等级 */
-  riskLevel: string
-  /** 负责人 */
-  owner: string
-  /** 详细地址 */
-  address: string
-}
-
-/** 报警设备信息 */
-export interface AlarmDeviceInfo {
-  /** 告警设备 */
-  device: string
-  /** 告警位置 */
-  position: string
-  /** 告警内容（火警 / 故障 / 预警） */
-  content: string
-  /** 管理单元 */
-  unit: string
-  /** 最新报警时间 */
-  latestAt: string
-  /** 首次报警时间 */
-  firstAt: string
-  /** 设备编码 */
-  code: string
-  /** 告警值 */
-  value: string
-  /** 告警图片 */
-  image: string
-  /** 设备联系人 */
-  contact: string
-}
-
-/** 持续报警数据的一条 */
-export interface AlarmTimelineItem {
-  /** 报警时间 */
-  time: string
-  /** 报警类型 */
-  type: string
-}
-
-/** 警情详情：弹窗的全部内容来源 */
-export interface AlarmDetail {
-  /** 警情 key（与列表行的 key 对应，提交处置时回传） */
-  key: string
-  /** 弹窗标题（发生火警 / 发生故障 …） */
-  title: string
-  /** 报警单位信息 */
-  company: AlarmCompanyInfo
-  /** 持续报警数据（倒序：最新在前） */
-  timeline: AlarmTimelineItem[]
-  /** 报警设备信息 */
-  device: AlarmDeviceInfo
-  /** 设备运行状态 */
-  deviceStatus: string
-}
-
-/** 核实处置的提交载荷 */
-export interface AlarmConfirmPayload {
-  /** 警情 key（与 ALARM_ROWS 的 key 对应） */
-  key: string
-  /** 告警内容 */
-  content: string
-  /** 核实结果 */
-  verify: string
-  /** 处理结果 */
-  handle: string
-  /** 处理说明 */
-  remark: string
-}
+import type {
+  AlarmCompanyInfo,
+  AlarmDetail,
+  AlarmTimelineItem,
+} from '@/views/bigscreen/components/common/alarm-dialog-data'
 
 /** 报警单位：全校共用（设计稿示例单位） */
 const COMPANY: AlarmCompanyInfo = {
@@ -345,23 +276,4 @@ export function detailOf(row: {
     deviceStatus: `${row.badge}（${row.title}）`,
     timeline: [{ time, type: row.badge }],
   })
-}
-
-/** 核实结果选项（设计稿 #200:1219 的 radio-group，四选一） */
-export const VERIFY_OPTIONS = ['火警', '故障', '误报', '测试'] as const
-
-/** 处理结果选项（设计稿 #200:1260 的 radio-group，三选一） */
-export const HANDLE_OPTIONS = ['火警排除', '转隐患处置', '生成真实警情'] as const
-
-/**
- * 核实结果的默认选中项
- *
- * 取该警情自身的类型 —— 设计稿里「发生火警」对应选中「火警」，同理
- * 故障类警情默认选「故障」。「预警」不在四个选项里（预警 = 通讯中断类，
- * 见 fire-mock.ts 的状态分布口径），落到「故障」。
- */
-export function defaultVerifyOf(content: string): string {
-  if ((VERIFY_OPTIONS as readonly string[]).includes(content)) return content
-  if (content === '预警') return '故障'
-  return VERIFY_OPTIONS[0]
 }

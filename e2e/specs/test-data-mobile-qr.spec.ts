@@ -77,6 +77,29 @@ async function subscriberCount(page: Page): Promise<number> {
   return Number(body?.data?.count ?? -1)
 }
 
+/**
+ * 把「当前选中的企业」设成指定企业
+ *
+ * 大屏按当前登录用户当前选中的企业匹配告警：企业一致才弹窗。
+ * 顶栏切换器写的就是这个 localStorage 键，测试直接写同口径。
+ */
+async function selectCurrentEnterprise(page: Page, enterpriseId: number): Promise<void> {
+  await page.evaluate((id) => {
+    localStorage.setItem('demo-enterprise-id', String(id))
+    localStorage.setItem('demo-position-name', 'org-admin')
+  }, enterpriseId)
+}
+
+/** 按点位查告警，拿它所属的企业 id */
+async function enterpriseIdOfPoint(page: Page, point: string): Promise<number> {
+  const res = await page.request.get(`${API}/api/test-data/alarms?keyword=${encodeURIComponent(point)}`)
+  const body = await res.json()
+  const list = body?.data?.data ?? []
+  const hit = list.find((a: any) => a.point === point)
+  if (!hit) throw new Error(`没查到告警「${point}」`)
+  return Number(hit.enterpriseId)
+}
+
 test.describe('/test-data 移动端 + 二维码', () => {
   test('服务端：局域网地址端点返回非回环 IPv4', async ({ page }) => {
     const res = await page.request.get(`${API}/api/test-data/network-addresses`)
@@ -230,23 +253,26 @@ test.describe('/test-data 移动端 + 二维码', () => {
   test('窄屏：点卡片进详情页 → 详情页点「推送大屏」→ 大屏自动弹窗', async ({ browser }) => {
     const context = await browser.newContext()
 
-    // 大屏页（桌面视口，订阅 SSE）
-    const screen = await context.newPage()
-    await screen.setViewportSize(DESKTOP)
-    await login(screen)
-    await screen.goto(`${FE}/landing/ebike-v2`)
-    await expect(screen.locator('.ebike-v2').first()).toBeVisible()
-    await expect.poll(() => subscriberCount(screen), { timeout: 15000 }).toBeGreaterThan(0)
-
-    // 手机端：列表 → 详情 → 推送
+    // 手机端：列表 → 详情 → 推送（先确定要推送哪条告警、它属于哪个企业）
     const mobile = await context.newPage()
     await mobile.setViewportSize(MOBILE)
     await mobile.goto(`${FE}/test-data`)
     await expect(mobile.locator('.m-cards--alarms')).toBeVisible()
     await expect(mobile.getByRole('button', { name: '推送大屏' })).toHaveCount(0)
 
-    // 点第一条卡片 → 进详情页
     const point = (await mobile.locator('.m-card__title').first().innerText()).trim()
+    const alarmEnterpriseId = await enterpriseIdOfPoint(mobile, point)
+
+    // 大屏页（桌面视口，订阅 SSE）：当前选中企业 = 这条告警所属企业，才会弹窗
+    const screen = await context.newPage()
+    await screen.setViewportSize(DESKTOP)
+    await login(screen)
+    await selectCurrentEnterprise(screen, alarmEnterpriseId)
+    await screen.goto(`${FE}/landing/ebike-v2`)
+    await expect(screen.locator('.ebike-v2').first()).toBeVisible()
+    await expect.poll(() => subscriberCount(screen), { timeout: 15000 }).toBeGreaterThan(0)
+
+    // 点第一条卡片 → 进详情页
     await mobile.locator('.m-card').first().click()
     await expect(mobile).toHaveURL(/\/test-data\/alarm\/\d+/)
     await expect(mobile.locator('.ad-hero__point')).toHaveText(point)

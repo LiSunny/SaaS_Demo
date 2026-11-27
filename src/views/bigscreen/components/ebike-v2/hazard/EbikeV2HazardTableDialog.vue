@@ -158,7 +158,7 @@
 /**
  * 隐患排查治理 · 列表浮层（未闭环隐患 / 排查任务共用）
  *
- * 版式与「实时警情弹窗」（EbikeV2AlarmDialog.vue）同一套外壳：
+ * 版式与「实时警情弹窗」（common/BigscreenAlarmDialog.vue）同一套外壳：
  * 径向遮罩 + 居中弹窗 + 标题栏 + 分隔线 + 主体。弹窗不放进 EbikeV2Card，
  * 卡片式外壳会和总览页的四张卡叠在一起，看着像卡中卡。
  *
@@ -176,7 +176,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, ClipboardList, Search } from 'lucide-vue-next'
 import type { HazardDialogColumn, HazardDialogFilter, HazardDialogStat } from './hazard-dialog'
-import closeIcon from '@/assets/bigscreen/ebike-v2/fire/alarm-close.svg'
+import closeIcon from '@/assets/bigscreen/common/alarm-close.svg'
 
 const props = withDefaults(
   defineProps<{

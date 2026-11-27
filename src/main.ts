@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { useCurrentEnterpriseStore } from './stores/current-enterprise'
 import './style.css'
 import './styles/bigscreen-ep.scss'
 import './styles/local-fonts.css' // 项目自定义字体的子集化声明（gzip 仅 ~6KB，全局常驻）
@@ -26,4 +27,15 @@ const app = createApp(App)
 
 app.use(createPinia())
 app.use(router)
+
+// 当前选中的企业：启动时从 localStorage 读回（全项目唯一事实源）
+const currentEnterprise = useCurrentEnterpriseStore()
+currentEnterprise.hydrate()
+
+// 大屏常以 window.open 另开窗口，与主窗口同源但内存状态不共享：
+// 另一个窗口改了当前企业，这里靠 'storage' 事件跟上，告警的企业匹配才不会错。
+window.addEventListener('storage', (e) => {
+  if (e.key === 'demo-enterprise-id' || e.key === 'demo-position-name') currentEnterprise.hydrate()
+})
+
 app.mount('#app')

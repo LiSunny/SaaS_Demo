@@ -10,12 +10,6 @@
         手机扫码查看
       </el-button>
     </div>
-    <div class="page-tip">
-      告警推送到大屏有两条路径：新增告警时勾选「推送到大屏」，或对列表里已有的告警点
-      <b>「推送大屏」</b>（桌面端在操作列，手机端在告警详情页）。服务端会通过 SSE 实时通知
-      <code>/landing/ebike-v2</code>，该页随即自动弹出警情弹窗（无需刷新）。
-    </div>
-
     <el-tabs v-model="activeTab" class="data-tabs" @tab-change="onTabChange">
       <!-- ===== 告警 ===== -->
       <el-tab-pane label="告警" name="alarms">
@@ -77,7 +71,7 @@
                 link
                 type="success"
                 :loading="pushingId === row.id"
-                title="把这条告警推送到大屏，大屏将自动弹出警情弹窗"
+                title="重新推送到大屏：所属企业匹配的大屏会自动弹出警情弹窗"
                 @click="pushAlarmToScreen(row)"
               >
                 推送大屏
@@ -284,17 +278,10 @@
             <el-option v-for="e in enterprises" :key="e.id" :label="e.name" :value="e.id" />
           </el-select>
         </el-form-item>
-        <el-form-item v-if="!alarmDialog.form.id" label="推送到大屏">
-          <el-checkbox v-model="alarmDialog.form.pushToScreen" class="push-check">
-            落库后立即推送到大屏，EbikeMonitorV2 自动弹出警情弹窗
-          </el-checkbox>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="alarmDialog.visible = false">取消</el-button>
-        <el-button type="primary" :loading="alarmDialog.saving" @click="saveAlarm">
-          {{ alarmDialog.form.id ? '保存' : (alarmDialog.form.pushToScreen ? '保存并推送大屏' : '保存') }}
-        </el-button>
+        <el-button type="primary" :loading="alarmDialog.saving" @click="saveAlarm">保存</el-button>
       </template>
     </el-dialog>
 
@@ -501,8 +488,6 @@ function openAlarmDialog(row?: any) {
         status: '未处理',
         occurredAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
         enterpriseId: undefined,
-        // 默认勾选：新增告警即触发大屏弹窗，符合「触发页」用途
-        pushToScreen: true,
       }
   alarmDialog.visible = true
 }
@@ -517,8 +502,9 @@ async function saveAlarm() {
       await updateAlarm(f.id, payload)
       ElMessage.success('保存成功')
     } else {
-      await createAlarm({ ...payload, pushToScreen: f.pushToScreen !== false })
-      ElMessage.success(f.pushToScreen !== false ? '保存成功，已推送到大屏' : '保存成功')
+      // 新增即推送：选好所属企业就落库并推给该企业的大屏
+      await createAlarm({ ...payload, pushToScreen: true })
+      ElMessage.success('保存成功，已推送到大屏')
     }
     alarmDialog.visible = false
     loadAlarms()
@@ -722,24 +708,6 @@ onMounted(async () => {
 .page-desc {
   font-size: 13px;
   color: #64748b;
-}
-.page-tip {
-  margin-bottom: 16px;
-  padding: 10px 14px;
-  border-radius: 6px;
-  border: 1px solid #dbe4f0;
-  background: #eef4ff;
-  font-size: 13px;
-  line-height: 1.7;
-  color: #475569;
-}
-.page-tip code {
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: #dbe7ff;
-  color: #2563eb;
-  font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 12px;
 }
 .data-tabs {
   background: #fff;
@@ -965,10 +933,6 @@ onMounted(async () => {
     font-size: 12px;
     line-height: 1.6;
   }
-  .page-tip {
-    padding: 8px 10px;
-    font-size: 12px;
-  }
   .data-tabs {
     padding: 4px 10px 12px;
   }
@@ -986,16 +950,6 @@ onMounted(async () => {
   }
   .fi-pager {
     justify-content: center;
-  }
-  /* Element Plus 的 checkbox 是 inline-flex + 不换行，窄屏下说明文字会被截断 */
-  .push-check {
-    height: auto;
-    align-items: flex-start;
-    white-space: normal;
-  }
-  .push-check :deep(.el-checkbox__label) {
-    white-space: normal;
-    line-height: 1.5;
   }
 }
 </style>
