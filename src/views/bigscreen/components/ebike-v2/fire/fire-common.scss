@@ -9,10 +9,12 @@
 //    2.85~4.27:1，核心数值读不出来。
 // 2. 非异常不占用语义色。正常数、完成率、达标率等一律走中性色阶，
 //    只靠字号与明度分层，不靠颜色表状态。
-// 3. 隐患等级角标（一般 / 重大）与异常红同值，全页不再有第二语义色
-//    （用户 2026-11-02 定：全页角标只留一个红）。等级是有序的（一般 < 重大），
-//    原本由角标颜色承担严重度梯度，现改由角标文案「一般 / 重大」承担 ——
-//    颜色一旦分档，值班员会先按颜色而非文案判断，反而漏读文案。
+// 3. 隐患等级角标（一般 / 重大）分两色：一般 #92DBFF（中性蓝）、重大 #FF8080（异常红）。
+//    仍然只有「一个语义红 + 中性蓝」两色，没有引入绿 / 橙第三色 ——
+//    「一般」是正常档走中性蓝，「重大」是异常档走异常红。
+//    （2026-11-02 曾统一成一个红，依据是旧设计稿的一般=橙 / 重大=红；
+//     Figma 80:4501 新稿把一般改成中性蓝后，分色与本项目
+//     「异常红 + 正常中性蓝」的口径一致，故恢复分色。2026-12-03）
 //
 // 文字色阶按"值班员扫视优先级"排级，每级之间对比度差 ≥ 1.1 倍
 // （对比度按 1920×1080 实测：前景取声明色，背景取该文字墨迹盒内
@@ -70,6 +72,23 @@ $fire-text-label: #93afcc;
 $fire-text-sub: #708fb6;
 $fire-text-dim: #5077a7;
 
+/**
+ * 列表元信息（时间戳 / 位置）：设计稿 80:4580 / 80:4581 的 #789ABF。
+ *
+ * 这是项目色阶里原没有的一档：比 L3 辅助色（#708fb6）亮半档，
+ * 比 L2 标签色（#93afcc）暗半档。单独定义而不是拿 L4 暗色凑 ——
+ * L4（#5077a7）压到卡片玻璃底上只有 3.4:1，时间戳读不清。
+ */
+$fire-text-meta: #789abf;
+
+/**
+ * 占比标签（「完成 / 未完成 / 一般 / 重大」）：设计稿 #88A8CA。
+ *
+ * 比 L2 标签色（#93afcc）略暗半档，与紧挨着的百分比（#93AFCC 加粗）
+ * 拉开一点层次 —— 两者同色时分不清哪个是名称哪个是数值。
+ */
+$fire-text-tag: #88a8ca;
+
 // ===== 异常色 =====
 // 所有异常数据共用这一个红；不再按故障 / 预警分两档。
 $fire-anomaly: #ff8080;
@@ -77,8 +96,9 @@ $fire-anomaly: #ff8080;
 $fire-anomaly-soft: rgba(255, 128, 128, 0.34);
 
 // ===== 隐患等级色 =====
-// 「隐患排查治理」卡的等级角标：与异常红同值（见本文件顶部第 3 条）。
-$fire-level-general: $fire-anomaly;
+// 「隐患排查治理」卡的等级角标：一般走中性蓝（非异常），重大走异常红。
+// 见本文件顶部第 3 条 —— 只有红 + 中性蓝两色，不引入第三语义色。
+$fire-level-general: #92dbff;
 
 // ===== 非异常中性色（图形用：色块 / 进度条 / 圆点） =====
 // 不使用绿橙红等语义色，视觉上只表达"这里没有异常"。
@@ -121,6 +141,8 @@ $fire-min-size: 10;
   --fire-text-label: #{$fire-text-label};
   --fire-text-sub: #{$fire-text-sub};
   --fire-text-dim: #{$fire-text-dim};
+  --fire-text-meta: #{$fire-text-meta};
+  --fire-text-tag: #{$fire-text-tag};
   --fire-text-bright: #{$fire-text-bright};
   --fire-pager-text: #{$fire-pager-text};
   --fire-toolbar-bg: #{$fire-toolbar-bg};
@@ -242,15 +264,19 @@ $fire-min-size: 10;
  * 只叠渐变的话，角标红字压在自己那层浅红上实测仅 4.31:1，
  * 加深底后 4.86~5.10:1。
  *
- * @param $r $g $b  语义色分量（异常红 255,128,128；等级橙 255,166,0）
+ * @param $r $g $b  语义色分量（异常红 255,128,128；等级蓝 146,219,255）
  * @param $a1 $a2  径向渐变的起止透明度
+ * @param $py     纵向内距（设计稿多数角标 4px，隐患卡用 2px）
+ * @param $pad    是否加深蓝底垫：深色角标需要，浅色角标（蓝字压浅蓝底
+ *                已过 4.5:1）不需要，加了反而把底压灰、丢掉设计稿的通透感
  */
-@mixin fire-badge($r, $g, $b, $a1: 0.16, $a2: 0.2) {
+@mixin fire-badge($r, $g, $b, $a1: 0.16, $a2: 0.2, $py: 4, $pad: true) {
+  $pad-layer: if($pad, rgba(0, 20, 46, 0.55), rgba(0, 20, 46, 0));
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  padding: vh(4) vw(6);
+  padding: vh($py) vw(6);
   border-radius: vw(4);
   border: 0.5px solid rgb($r, $g, $b);
   background:
@@ -260,7 +286,7 @@ $fire-min-size: 10;
       rgba($r, $g, $b, $a2) 68%,
       rgba($r, $g, $b, $a1) 100%
     ),
-    rgba(0, 20, 46, 0.55);
+    $pad-layer;
   color: rgb($r, $g, $b);
   font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
   font-size: clamp(#{$fire-min-size}px, calc(#{$fire-min-size} * var(--min-scale)), #{$fire-min-size}px);

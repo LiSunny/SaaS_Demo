@@ -9,8 +9,8 @@
           class="hz__sum"
           role="button"
           tabindex="0"
-          :aria-label="`${s.name} ${s.count}${s.unit}，${sumEntryLabel(s.key)}`"
-          :title="sumEntryLabel(s.key)"
+          :aria-label="`${s.name} ${s.count}${s.unit}。${s.hint}。${sumEntryLabel(s.key)}`"
+          :title="`${s.name} ${s.count}${s.unit}：${s.hint}。${sumEntryLabel(s.key)}`"
           @click="onSumClick(s.key)"
           @keyup.enter="onSumClick(s.key)"
           @keyup.space="onSumClick(s.key)"
@@ -18,11 +18,6 @@
           <div class="hz__sum-head">
             <img class="hz__sum-icon" :src="SUM_ICONS[s.icon]" alt="" />
             <span class="hz__sum-name">{{ s.name }}</span>
-            <svg class="hz__sum-info" viewBox="0 0 12 12" width="13" height="13">
-              <title>{{ s.hint }}</title>
-              <circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.1" />
-              <path d="M6 3.1v3.3M6 8.5v.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            </svg>
           </div>
 
           <div class="hz__sum-num-row">
@@ -71,7 +66,7 @@
         >
           <div class="hz__row-head">
             <span class="hz__row-lead">
-              <span class="hz__badge">{{ LEVEL_LABEL[r.level] }}</span>
+              <span class="hz__badge" :class="`hz__badge--${r.level}`">{{ LEVEL_LABEL[r.level] }}</span>
               <button type="button" class="hz__row-title" @click.stop="emit('hazardClick', r)">
                 {{ r.title }}
               </button>
@@ -89,16 +84,23 @@
 /**
  * 消防总览 · 隐患排查治理
  *
- * 版式按 Figma 70:313 右下卡（设计稿 Section 80:4501，521.86×462）重做：
+ * 版式按 Figma 80:4501（林业大学 · 大屏右下列「隐患排查治理」卡，521.86×462）
+ * 2026-12-03 更新后的新稿重做：
  *
+ *   头部    复用 EbikeV2Card 的标题栏（BigscreenSectionTitle heavy）：
+ *           渐变底 + 左上双斜杠 + 右上三斜纹 + #A2CAFF 斜黑体 900 20px
  *   汇总区  两块并排（间距 6px，各占一半）：
- *            16×16 图标（设计稿原图导出）+ 名称(ⓘ 13×13) + 28px 数值 + 「个」
+ *            16×16 图标（设计稿原图导出）+ 名称 + 28px 数值 + 「个」
+ *            （设计稿名称右侧的 13×13 ⓘ 已按要求去掉，口径说明与入口说明
+ *              合并进整块的 title / aria-label，悬停与读屏仍可拿到）
  *            数值渐变：本月排查任务 #A5CEFF→#D0E4FC
  *                     未闭环隐患 #FF8080→#FFB3B3（异常红，见 .is-abnormal）
  *            每块下排两个子项：48×18 定宽标签盒 + 14px 占比（行高 15.4px）
  *   分隔线  1px
- *   分区标题 蓝色竖条 + 「未闭环隐患（近 5 条）」15px + 右对齐「更多 ›」
- *   列表    单容器（底 rgba(0,31,60,0.5)、圆角 4、内距 6px 8px、行间距 8）
+ *   分区标题 蓝色竖条 + 「未闭环隐患」15px + 右对齐「更多 ›」13px
+ *            （设计稿写「未闭环隐患（近 5 条）」，按用户要求去掉条数描述 ——
+ *              文案说 5 条、实际只渲染 4 条会自相矛盾）
+ *   列表    单容器（无底色、圆角 4、内距 6px、行间距 8）
  *            每条 2 行：① 等级角标 + 隐患描述 + 右对齐完整时间戳 ② 位置
  *            行间 1px 虚线（#234972，2-2 虚线）
  *
@@ -109,23 +111,21 @@
  *   两块汇总的数字全部由表统计得出（任务数 / 完成 / 未完成、隐患数 / 一般 / 重大），
  *   百分比也是算出来的，没有手写值。口径与配比写在 hazard-data.ts 的注释里。
  *
- * 与设计稿的四处有意偏离：
- *   1. 等级角标：设计稿按等级分色（一般 #FFA600 橙、重大 #E5523F 红），
- *      本页统一用异常红 —— 全页角标只留一个红（用户 2026-11-02 定），
- *      等级是有序的（一般 < 重大），角标颜色承担的是严重度梯度；
- *      右上「故障 / 预警」是同一类故障的两个子类型，文案已能区分，
- *      故统一用红，等级差异改由角标文案承担。
- *   2. 「个」用 L2 #A9C9EA 而非设计稿的 #8FB0D8：它与右上卡的「件」是
- *      同一个角色（核心数值后的单位），同页同角色必须同色。
- *   3. 角标文字 14px、设计稿 10px；「更多 ›」14px、设计稿 12px。
- *      全大屏字号下限 14px（fire-common.scss 的 $fire-min-size）。
- *   4. 异常数值的暗端用 #FF8080 而非设计稿的 #E5523F —— #E5523F 在
- *      卡片底色上实测仅 3.73:1，达不到 4.5:1 的 AA 底线。
+ * 等级角标按等级分色（新稿）：一般 #92DBFF（中性蓝，非异常）/ 重大 #FF8080（异常红）。
+ *   这与全大屏「异常红 + 正常中性蓝」的口径一致，没有引入绿 / 橙第三色。
  *
- * 列表只显示 4 条，且行上下内距比设计稿收紧：设计稿的等级角标文字是 10px、
- * 角标盒 16px 高，本页角标受 14px 字号下限约束、盒高 20px，按设计稿的
- * 行距（内距 6px）放不下 4 条 —— 位置行会被压掉半行。收紧到内距 2px
- * 后 4 条都完整显示（行间距 8px、行内间距 7px 与设计稿一致）。
+ * 与设计稿的有意偏离（三处，都是「跨卡一致」优先于「照抄单张稿」）：
+ *   1. 「个」用 L2 #93AFCC 而非设计稿的 #8FB0D8：它与右上卡的「件」是
+ *      同一个角色（核心数值后的单位），同页同角色必须同色。
+ *   2. 异常数值渐变用 #FF8080→#FFB3B3 而非设计稿的 #FF6969→#FF9999 ——
+ *      #FF8080 是全大屏统一的异常红令牌，右上卡的异常 KPI 同一份；
+ *      设计稿的 #FF6969 压卡片底实测仅 4.63:1，勉强过 AA 底线。
+ *   3. 角标描边 0.5px 而非设计稿的 1px：0.5px 是全大屏角标的统一写法，
+ *      改单张卡的描边粗细会让它与同页其它角标看着不是一套。
+ *
+ * 列表只显示 4 条：设计稿同样是 4 条，卡内高度只够排 4 行
+ * （第 5 条要 258px，列表可用 218px）。条数不再写进标题，
+ * 标题只留「未闭环隐患」，避免文案与实际渲染条数对不上。
  *
  * 与设计稿的实测比对（1920×1080，卡内相对坐标，含 40px 标题栏）：
  *   卡尺寸     522×462（设计稿 521.86×462）
@@ -177,11 +177,16 @@ const LEVEL_LABEL: Record<HazardLevelKey, string> = {
   major: '重大',
 }
 
-/** 卡片可见条数：与设计稿一致（第 4 条在设计稿里是被裁掉一行的） */
+/** 卡片可见条数：与设计稿一致（4 条）。卡内高度只够排 4 行 —— 第 5 条要 258px，列表可用 218px */
 const VISIBLE_ROWS = 4
 const visibleRows = computed(() => HAZARD_ROWS.slice(0, VISIBLE_ROWS))
 
-/** 汇总块的下钻落点说明（同时用作 title 与 aria-label） */
+/**
+ * 汇总块的下钻落点说明
+ *
+ * 原来只挂在 ⓘ 图标的 <title> 上，去掉 ⓘ 后并进整块的 title / aria-label，
+ * 口径说明（s.hint）与入口说明一起给出去，信息不丢。
+ */
 function sumEntryLabel(key: string): string {
   return key === 'task' ? '查看本月排查任务明细' : '查看未闭环隐患明细'
 }
@@ -243,7 +248,10 @@ function onSumClick(key: string) {
   outline-offset: -1px;
 }
 
-/* 指标名行：图标 + 名称 + ⓘ（间距 4px） */
+/* 指标名行：图标 + 名称（间距 4px）
+   设计稿名称右侧有个 13×13 的 ⓘ 说明图标，按要求已去掉：
+   口径说明（hint）与入口说明（sumEntryLabel）合并进整块的
+   title / aria-label —— 悬停与读屏都还在，版式不新增元素。 */
 .hz__sum-head {
   display: flex;
   align-items: center;
@@ -265,11 +273,6 @@ function onSumClick(key: string) {
   color: var(--fire-text-title);
   line-height: 1.12;
   white-space: nowrap;
-}
-
-.hz__sum-info {
-  flex-shrink: 0;
-  color: var(--fire-text-sub);
 }
 
 /* 数值行：28px 渐变数值 + 「个」 */
@@ -347,7 +350,8 @@ function onSumClick(key: string) {
   min-width: vw(48);
   line-height: vh(18);
   @include fire-label(15);
-  color: var(--fire-text-dim);
+  /* 设计稿 #88A8CA：比 L2 标签色暗半档，与紧挨着的百分比拉开层次 */
+  color: var(--fire-text-tag);
   white-space: nowrap;
 }
 
@@ -386,11 +390,13 @@ function onSumClick(key: string) {
 }
 
 /* 「更多 ›」：设计稿 #92DBFF，是可点入口，不占用文字色阶。
+   字号 13px（设计稿 #80:4572 的 13px）—— 全大屏字号下限 10px，
+   这里按设计稿走，不再抬到 14px。
    行高写死 1.2（16.8px）：不写的话默认 normal 会撑到 20px，
    把下面的列表整体压低 3px（设计稿列表起点 213.4）。 */
 .hz__more {
-  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
-  font-size: clamp(14px, calc(14 * var(--min-scale)), 14px);
+  font-family: 'PingFang SC', 'Alibaba PuHuiTi', sans-serif;
+  font-size: clamp(13px, calc(13 * var(--min-scale)), 13px);
   line-height: 1.2;
   color: #92dbff;
   white-space: nowrap;
@@ -414,18 +420,16 @@ function onSumClick(key: string) {
 }
 
 /* ===== 隐患列表：单容器（设计稿 #80:4573） =====
-   底 rgba(0,31,60,.5)、圆角 4、内距 6px 8px、行间距 8。
-   底色与卡片玻璃底只差一档，没有这条深底 + 圆角 4 的边界，
-   列表会跟卡片底糊在一起，看不出是一块独立列表。 */
+   设计稿该容器 fills 为空 —— 列表不另铺一层底，靠行间 1px 虚线
+   （#234972，2-2 虚线）与卡片玻璃底分隔。内距 6px（四边）、行间距 8。 */
 .hz__list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: vh(8);
-  padding: vh(6) vw(8);
+  padding: vh(6);
   border-radius: vw(4);
-  background: rgba(0, 31, 60, 0.5);
   overflow: hidden;
 }
 
@@ -433,18 +437,15 @@ function onSumClick(key: string) {
    flex:1 让 4 条均分列表高度 —— 大屏放大后列表容器变高，行不跟着撑开会
    在容器底部留一条空带。
 
-   行内距对齐设计稿：标题与位置之间 7px（设计稿 EL-0f7e9a89 的 gap）。
-   行上下内距取 2px（设计稿 6px）：设计稿的 6px 是配着 5 条、且第 4 条被
-   卡片底边裁掉一行的版式算出来的；本卡保持 4 条完整可见，内距收 4px
-   才排得下（与右上「实时警情监控」同一处理）。 */
+   行内距对齐设计稿 EL-b1a548a3：上下 4px、标题与位置之间 6px。 */
 .hz__row {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: vh(7);
-  padding: vh(2) 0;
+  gap: vh(6);
+  padding: vh(4) 0;
   border-bottom: 1px dashed #234972;
   /* 可点：点开隐患详情浮层 */
   cursor: pointer;
@@ -469,28 +470,38 @@ function onSumClick(key: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: vw(8);
-  min-width: 0;
-}
-
-.hz__row-lead {
-  display: flex;
-  align-items: center;
+  /* 设计稿 EL-662650c3：左组与时间戳间距 16px */
   gap: vw(16);
   min-width: 0;
 }
 
-/* 等级角标：内距 2px 6px、圆角 4、1px 同色描边
-   底色分两层：先一层深蓝压住底色，再叠语义色径向渐变。
-   只叠渐变的话，角标字压在自己那层浅色上实测不足 4.5:1。
-   一般与重大同色（用户 2026-11-02 定：全页角标只留一个红），
-   等级差异由角标文案承担，故不再单列 .is-major 规则。 */
-.hz__badge {
-  @include fire-badge(255, 128, 128, 0.13, 0.16);
+/* 左侧组（等级角标 + 隐患描述）：设计稿 EL-a202b2a8 间距 12px，
+   组撑开占满剩余宽度，时间戳靠右（EL-662650c3 间距 16px）。 */
+.hz__row-lead {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: vw(12);
+  min-width: 0;
 }
 
+/* 等级角标：内距 2px 6px、圆角 4、1px 同色描边（设计稿 #80:4577 / #80:4585）
+   底色分两层：先一层深蓝压住底色，再叠语义色径向渐变。
+   只叠渐变的话，角标字压在自己那层浅色上实测不足 4.5:1。
+   按等级分色：一般 = 中性蓝（非异常，不加深蓝垫，蓝字压浅蓝底已过 4.5:1），
+   重大 = 异常红（加深蓝垫，红字压浅红底只有 4.31:1）。
+   两色仍是「异常红 + 中性蓝」，没有第三个语义色。 */
+.hz__badge {
+  @include fire-badge(255, 128, 128, 0.16, 0.2, 2);
+}
+
+.hz__badge--general {
+  @include fire-badge(146, 219, 255, 0.13, 0.16, 2, false);
+}
+
+/* 隐患描述：设计稿 #96BEE9，与 L2 标签色（#93afcc）几乎同值，走同一枚令牌 */
 .hz__row-title {
-  @include fire-label(14);
+  @include fire-label(13);
   color: var(--fire-text-label);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -504,16 +515,19 @@ function onSumClick(key: string) {
   cursor: pointer;
 }
 
+/* 时间戳：设计稿 #789ABF（--fire-text-meta） */
 .hz__row-time {
-  @include fire-sub(14);
+  @include fire-sub(13);
+  color: var(--fire-text-meta);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 位置：行内辅助信息，比标题弱一级 */
+/* 位置：行内辅助信息，比标题弱一级（设计稿同为 #789ABF） */
 .hz__row-loc {
-  @include fire-sub(14);
+  @include fire-sub(13);
+  color: var(--fire-text-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
