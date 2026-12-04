@@ -1,26 +1,34 @@
 <template>
   <EbikeV2Card title="实时警情监控">
     <div class="alp">
-      <!-- ===== KPI：2×2（图标 + 名称ⓘ + 数值 + 单位「件」） ===== -->
+      <!-- ===== KPI：2 行 × 2 列（设计稿 #102:10164） ===== -->
       <div class="alp__kpis">
-        <div v-for="c in ALARM_COUNTS" :key="c.key" class="alp__kpi">
-          <span class="alp__kpi-icon">
-            <img :src="KPI_ICONS[c.icon]" alt="" />
-          </span>
-          <div class="alp__kpi-text">
-            <div class="alp__kpi-name">
-              {{ c.label }}
-              <svg class="alp__kpi-info" viewBox="0 0 12 12" width="13" height="13">
-                <title>{{ c.hint }}</title>
-                <circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.1" />
-                <path d="M6 3.1v3.3M6 8.5v.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-              </svg>
-            </div>
-            <div class="alp__kpi-num-row">
-              <span class="alp__kpi-num" :class="{ 'is-abnormal': c.tone === 'abnormal' }">
-                {{ c.count }}
-              </span>
-              <span class="alp__kpi-unit">件</span>
+        <div v-for="(row, i) in kpiRows" :key="i" class="alp__kpi-row">
+          <div v-for="c in row" :key="c.key" class="alp__kpi">
+            <div class="alp__kpi-line">
+              <img class="alp__kpi-icon" :src="KPI_ICONS[c.icon]" alt="" />
+              <div class="alp__kpi-text">
+                <div class="alp__kpi-name">
+                  {{ c.label }}
+                  <button
+                    type="button"
+                    class="alp__kpi-info"
+                    :aria-label="`${c.label}说明：${c.tipDesc}`"
+                    @mouseenter="showTip(c, $event)"
+                    @mouseleave="hideTip"
+                    @focus="showTip(c, $event)"
+                    @blur="hideTip"
+                  >
+                    <img :src="iconInfo" alt="" />
+                  </button>
+                </div>
+                <div class="alp__kpi-num-row">
+                  <span class="alp__kpi-num" :class="{ 'is-abnormal': c.tone === 'abnormal' }">
+                    {{ c.count }}
+                  </span>
+                  <span class="alp__kpi-unit">件</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -28,15 +36,15 @@
 
       <div class="alp__divider" />
 
-      <!-- ===== 最近警情：分区标题 + 更多入口 ===== -->
+      <!-- ===== 分区标题 + 更多入口（设计稿 #80:4894） ===== -->
       <div class="alp__section">
         <span class="alp__section-title">实时警情</span>
         <span class="alp__more">更多 ›</span>
       </div>
 
-      <!-- ===== 警情列表：2 行式（角标 + 标题 + 时间 / 位置） =====
+      <!-- ===== 警情列表（设计稿 #80:4899）：图标 + 事件名/地点 + 右侧时间 =====
            整条可点：点开警情弹窗看警情详情（设计稿 200:1296）。
-           标题做成按钮 —— 整行可点时键盘 / 读屏仍要有个真正可聚焦的入口。 -->
+           行本身可聚焦，键盘 / 读屏也有入口。 -->
       <div class="alp__list">
         <div
           v-for="r in visibleRows"
@@ -49,19 +57,28 @@
           @keyup.enter="emit('alarmClick', r)"
           @keyup.space="emit('alarmClick', r)"
         >
-          <div class="alp__row-head">
-            <span class="alp__row-lead">
-              <span class="alp__badge">{{ r.badge }}</span>
-              <button type="button" class="alp__row-title" @click.stop="emit('alarmClick', r)">
-                {{ r.title }}
-              </button>
-            </span>
-            <span class="alp__row-time">{{ r.time }}</span>
+          <img class="alp__row-icon" :src="ROW_ICONS[r.icon]" alt="" />
+          <div class="alp__row-main">
+            <span class="alp__row-title">{{ r.title }}</span>
+            <span class="alp__row-loc">{{ r.location }}</span>
           </div>
-          <span class="alp__row-loc">{{ r.location }}</span>
+          <span class="alp__row-time">{{ r.time }}</span>
         </div>
       </div>
     </div>
+
+    <!-- ===== ⓘ 说明气泡（设计稿 226:1273，180×69）=====
+         气泡组件是两张卡共用的（设备状态监控卡用的是 268×84 那版），
+         Teleport 到 body 的理由见 FireInfoTip.vue。 -->
+    <FireInfoTip
+      :anchor="tipAnchor"
+      :title="tipTitle"
+      :desc="tipDesc"
+      :width="180"
+      :height="69"
+      :bg="tipBg"
+      @dismiss="tipAnchor = null"
+    />
   </EbikeV2Card>
 </template>
 
@@ -69,43 +86,47 @@
 /**
  * 消防总览 · 实时警情监控
  *
- * 版式按 Figma 设计稿 Section 80:4812（521.86×500）重做：
+ * 版式 100% 按 Figma 设计稿 Section 80:4812（522 宽，右列两张卡等分各 482 高）：
  *
- *   KPI 区  2 行 2 列：46×46 图标（设计稿原图导出）+ 名称(ⓘ 13×13) + 28px 数值 + 单位「件」
- *          数值渐变：异常 #FF8080→#FFB3B3，非异常 #A5CEFF→#D0E4FC
- *          色调按计数推导（0 = 正常，非 0 = 异常），见 fire-mock 的 ALARM_COUNTS
- *   分隔线  1px
- *   分区标题  蓝色竖条 + 「最近警情（近 5 条）」15px + 右对齐「更多 ›」
- *   列表    单容器（底 rgba(0,31,60,.5)、圆角 4、内距 6px 8px、行间距 8）
- *          每条 2 行：① 胶囊角标 + 事件标题 + 右对齐完整时间戳 ② 位置
- *          行间 1px 虚线（#234972，2-2 虚线）
+ *   标题栏    高 40，BigscreenSectionTitle 已按设计稿实现（#A2CAFF / 字重 900）
+ *   内容区    #80:4826：内距 10px 12px，块间距 12px
+ *   KPI 区    #102:10164：两行，行间距 8；每行两张等宽卡，卡间距 10
+ *             单卡 EL-a340e622：内距 4px 12px、圆角 10、块间距 8
+ *             卡内一行 EL-12e2d7a9：46×46 图标 + 文本列（间距 12）
+ *             文本列：名称行（15px/16.8 + 13×13 ⓘ，间距 4）
+ *                    数值行（28px 数值 + 「件」，基线对齐，间距 8）
+ *   分隔线    1px rgba(120,190,255,0.16)
+ *   分区标题  3×11 竖条 + 「实时警情」15px + 右对齐「更多 ›」13px
+ *   列表      #80:4899：内距 6px、圆角 6px、无底色
+ *             条目 EL-d2ca2351：24×24 图标 + 事件名/地点两行 + 右侧时间，间距 16
+ *             条目间 1px 虚线 rgba(101,154,199,0.24)，2-2；最后一条不画
  *
- * 与设计稿的四处有意偏离：
- *   1. 角标统一用异常红。设计稿把「故障」标橙（#FFA600）、「预警」标红
- *      （#E5523F），与本页"异常统一一个红"的色彩规则冲突（见 fire-common.scss
- *      顶部说明，且用户 2026-11-02 定过"全页角标只留一个红"）；
- *      角标文案已区分档位，颜色不再承担区分职责。
- *   2. 角标文字 14px、设计稿 10px；「更多 ›」14px、设计稿 12px。
- *      全大屏字号下限 14px（fire-common.scss 的 $fire-min-size）。
- *   3. 数值红色渐变的暗端用 #FF8080 而非设计稿的 #E5523F ——
- *      #E5523F 在卡片底色上实测仅 3.73:1，达不到 4.5:1 的 AA 底线。
- *   4. 角标底色在红色渐变下再垫一层深蓝：只叠渐变时角标红字压在自己
- *      那层浅红上实测仅 4.31:1，加深底后 4.86~5.10:1。
+ * 说明气泡按设计稿 226:1273（180×69，底 #0F325E，尖角在左侧）：
+ *   ⓘ hover / focus 时显示在 ⓘ 右侧；右侧放不下时整体翻到 ⓘ 左侧，
+ *   背景水平镜像（尖角换到右侧），文案不变。
  *
- * 列表只显示 4 条：设计稿的列表容器是"填满剩余高度"，第 4 条本来就被卡片
- * 底边裁掉一行（设计稿 PNG 实测第 4 条的下沿在 512，卡高 500）。
- * 这里保留 4 条的可见条数，但让 4 条都完整显示，不做裁切 —— 代价是行内
- * 上下内距从设计稿的 6px 收到 2px（行间距 8px、行内间距 7px 与设计稿一致），
- * 否则 4 条排不进 213px 的列表净高。
+ * 与设计稿的差异只有一处，且是数据层面：设计稿的 4 条示例警情
+ * （欠压故障 / 真实火警 / 漏电流预警 / 屏蔽，地点「港南二中…」）与计数
+ * 12 / 0 / 0 / 12 是占位文案，本卡沿用 fire-mock.ts 的项目演示数据
+ * （与警情弹窗 alarm-dialog-data.ts 的 a1~a5 一一联动，单位仍是林业大学雄安校区）。
+ * 因此列表当前只会出现「预警 / 故障」两种图标；火警与屏蔽图标已随类型接好，
+ * 数据里出现这两档时自动显示。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import EbikeV2Card from '../EbikeV2Card.vue'
+import FireInfoTip from './FireInfoTip.vue'
 import { ALARM_COUNTS, ALARM_ROWS } from './fire-mock'
-import type { AlarmRow } from './fire-mock'
-import kpiFire from '@/assets/bigscreen/ebike-v2/fire/kpi-fire.png'
-import kpiFault from '@/assets/bigscreen/ebike-v2/fire/kpi-fault.png'
-import kpiShield from '@/assets/bigscreen/ebike-v2/fire/kpi-shield.png'
-import kpiComm from '@/assets/bigscreen/ebike-v2/fire/kpi-comm.png'
+import type { AlarmIcon, AlarmKpi, AlarmRow } from './fire-mock'
+import kpiFire from '@/assets/bigscreen/ebike-v2/fire/alarm/kpi-fire.svg'
+import kpiWarn from '@/assets/bigscreen/ebike-v2/fire/alarm/kpi-warn.svg'
+import kpiFault from '@/assets/bigscreen/ebike-v2/fire/alarm/kpi-fault.svg'
+import kpiShield from '@/assets/bigscreen/ebike-v2/fire/alarm/kpi-shield.svg'
+import rowFire from '@/assets/bigscreen/ebike-v2/fire/alarm/row-fire.svg'
+import rowWarn from '@/assets/bigscreen/ebike-v2/fire/alarm/row-warn.svg'
+import rowFault from '@/assets/bigscreen/ebike-v2/fire/alarm/row-fault.svg'
+import rowShield from '@/assets/bigscreen/ebike-v2/fire/alarm/row-shield.svg'
+import iconInfo from '@/assets/bigscreen/ebike-v2/fire/alarm/icon-info.svg'
+import tipBg from '@/assets/bigscreen/ebike-v2/fire/alarm/tip-bg.svg'
 
 /**
  * 点击警情 → 由总览页弹出警情弹窗（设计稿 200:1296）
@@ -118,49 +139,98 @@ const emit = defineEmits<{
 }>()
 
 /**
- * KPI 图标：直接用设计稿原图导出，不自绘。
- *
- * 设计稿里这 4 枚图标是 46×46 的成品素材（外层柔光方框 + 内层描边方框 +
- * 字形），自绘会丢掉那层光效，也容易被误读成"线框工程符号"。
+ * KPI 图标：直接用设计稿原图导出（46×46，含外框与内框两层描边），不自绘。
  */
-const KPI_ICONS: Record<string, string> = {
+const KPI_ICONS: Record<AlarmIcon, string> = {
   fire: kpiFire,
+  warn: kpiWarn,
   fault: kpiFault,
   shield: kpiShield,
-  comm: kpiComm,
 }
 
-/** 卡片可见条数：与设计稿一致（第 4 条在设计稿里是被裁掉一行的） */
+/** 列表图标：设计稿原图导出（24×24，颜色即档位色） */
+const ROW_ICONS: Record<AlarmIcon, string> = {
+  fire: rowFire,
+  warn: rowWarn,
+  fault: rowFault,
+  shield: rowShield,
+}
+
+/** KPI 每行两张：火警 / 预警（上）、故障 / 屏蔽（下） */
+const kpiRows = computed(() => {
+  const rows: AlarmKpi[][] = []
+  for (let i = 0; i < ALARM_COUNTS.length; i += 2) rows.push(ALARM_COUNTS.slice(i, i + 2))
+  return rows
+})
+
+/** 卡片可见条数：与设计稿一致（4 条） */
 const VISIBLE_ROWS = 4
 const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
+
+/* ============================================================
+ * ⓘ 说明气泡
+ * 定位与渲染都在共用的 FireInfoTip 里，这里只记「哪个 ⓘ 正在显示」
+ * ============================================================ */
+
+const tipAnchor = ref<HTMLElement | null>(null)
+const tipKpi = ref<AlarmKpi | null>(null)
+const tipTitle = computed(() => tipKpi.value?.tipTitle ?? '')
+const tipDesc = computed(() => tipKpi.value?.tipDesc ?? '')
+
+function showTip(c: AlarmKpi, ev: Event) {
+  tipKpi.value = c
+  tipAnchor.value = (ev.currentTarget as HTMLElement | null) ?? null
+}
+
+function hideTip() {
+  tipAnchor.value = null
+}
 </script>
 
 <style lang="scss" scoped>
 @use "@/styles/function.scss" as *;
-@use "./fire-common.scss" as *;
 
 /* 卡片内容区：设计稿 #80:4826 —— 内距 10px 12px，块间距 12px */
 .alp {
-  @include fire-panel;
+  display: flex;
+  flex-direction: column;
   gap: vh(12);
+  height: 100%;
+  min-height: 0;
+  padding: vh(10) vw(12);
+  overflow: hidden;
 }
 
-/* ===== KPI：2 行 2 列（列间距 10、行间距 12） ===== */
+/* ===== KPI：2 行 × 2 列（行间距 8、卡间距 10） ===== */
 .alp__kpis {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  column-gap: vw(10);
-  row-gap: vh(12);
+  display: flex;
+  flex-direction: column;
+  gap: vh(8);
   flex-shrink: 0;
+}
+
+.alp__kpi-row {
+  display: flex;
+  align-items: center;
+  gap: vw(10);
 }
 
 /* 单个 KPI：内距 4px 12px、圆角 10（设计稿无底色，只作排版） */
 .alp__kpi {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: vh(8);
+  padding: vh(4) vw(12);
+  border-radius: vw(10);
+}
+
+.alp__kpi-line {
   display: flex;
   align-items: center;
   gap: vw(12);
-  padding: vh(4) vw(12);
-  border-radius: vw(10);
   min-width: 0;
 }
 
@@ -169,16 +239,7 @@ const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
   flex-shrink: 0;
   width: min(vw(46), vh(46));
   height: min(vw(46), vh(46));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    display: block;
-  }
+  display: block;
 }
 
 .alp__kpi-text {
@@ -189,23 +250,44 @@ const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
   gap: vh(8);
 }
 
-/* 指标名 + ⓘ 说明角标（行高 1.12 = 设计稿 16.8px） */
+/* 指标名 + ⓘ 说明入口（设计稿 15px / 行高 16.8px / #CFE4FF） */
 .alp__kpi-name {
-  @include fire-label(15);
-  color: var(--fire-text-title);
-  line-height: 1.12;
   display: flex;
   align-items: center;
   gap: vw(4);
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(15 * var(--min-scale)), 15px);
+  line-height: vh(16.8);
+  color: #cfe4ff;
   white-space: nowrap;
 }
 
+/* ⓘ：设计稿 13×13 原图导出。按钮只做可聚焦载体，外观完全交给图 */
 .alp__kpi-info {
   flex-shrink: 0;
-  color: var(--fire-text-sub);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(vw(13), vh(13));
+  height: min(vw(13), vh(13));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: help;
+
+  img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba(96, 200, 255, 0.6);
+    outline-offset: 2px;
+  }
 }
 
-/* 数值 + 单位 */
+/* 数值 + 单位（基线对齐，间距 8） */
 .alp__kpi-num-row {
   display: flex;
   align-items: baseline;
@@ -213,38 +295,44 @@ const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
 }
 
 /**
- * 核心数值：28px 纵向渐变（设计稿 style_a92bd2c0）。
- * 声明色保留在 L0 白 / 异常红（脚本按声明色量对比度），视觉上叠一层渐变。
- * 行高 1.4143 = 设计稿 39.6px —— 行高决定 KPI 块的高度，
- * 改它会让下方分隔线偏离设计稿 221px 的位置。
+ * 核心数值：28px Douyin Sans Bold，行高 39.6px（设计稿 style_c168aa08）。
+ * 纵向渐变：非异常 #A5CEFF→#D0E4FC，异常 #E5523F→#FF8080（设计稿原值）。
  */
 .alp__kpi-num {
-  @include fire-value(28);
-  line-height: 1.4143;
-  background: linear-gradient(180deg, #a5ceff 0%, #d0e4fc 100%);
+  font-family: 'Douyin Sans', 'Alibaba PuHuiTi', sans-serif;
+  font-weight: 700;
+  font-size: clamp(10px, calc(28 * var(--min-scale)), 28px);
+  line-height: vh(39.6);
+  background-image: linear-gradient(180deg, #a5ceff 0%, #d0e4fc 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   font-variant-numeric: tabular-nums;
 }
 
-/* 异常数值：换成异常红渐变（暗端即本页统一异常红 #FF8080）。
-   用 background-image 而不是 background —— 后者会把 background-clip 重置回
-   border-box，渐变会铺满整个数字的盒子，文字被 fill-color: transparent 吃掉，
-   只剩一块红色色块。 */
 .alp__kpi-num.is-abnormal {
-  color: var(--fire-anomaly);
-  background-image: linear-gradient(180deg, #ff8080 0%, #ffb3b3 100%);
+  background-image: linear-gradient(180deg, #e5523f 0%, #ff8080 100%);
 }
 
+/* 单位「件」：设计稿 EL-d2f7d528 —— 20×21 的固定框、文字居中、
+   14px / 行高 28.8px / 字距 0.005em / #CBE4FF。
+   固定 20 宽是设计稿的取法：数值右缘到「件」字面的实际间距是 8 + (20−14)/2 = 11px，
+   不给宽度的话只有 8px。 */
 .alp__kpi-unit {
-  @include fire-label(14);
-  color: var(--fire-text-label);
   flex-shrink: 0;
+  width: vw(20);
+  text-align: center;
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(14 * var(--min-scale)), 14px);
+  line-height: vh(28.8);
+  letter-spacing: 0.005em;
+  color: #cbe4ff;
 }
 
 .alp__divider {
-  @include fire-divider;
+  height: 1px;
+  flex-shrink: 0;
+  background: rgba(120, 190, 255, 0.16);
 }
 
 /* ===== 分区标题 + 更多入口 ===== */
@@ -257,61 +345,66 @@ const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
 }
 
 .alp__section-title {
-  @include fire-section-title(15);
-  /* 行高 1.12 = 设计稿 16.8px（style_baa99601） */
-  line-height: 1.12;
+  display: flex;
+  align-items: center;
+  gap: vw(6);
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(15 * var(--min-scale)), 15px);
+  line-height: vh(16.8);
+  color: #cfe4ff;
+  white-space: nowrap;
 
-  /* 设计稿竖条圆角 3px（3px 宽 → 圆头） */
+  /* 竖条：设计稿 3×11、圆角 3px */
   &::before {
+    content: '';
+    flex-shrink: 0;
+    width: vw(3);
+    height: vh(11);
     border-radius: 3px;
+    background: rgba(0, 152, 230, 0.65);
   }
 }
 
-/* 「更多 ›」：设计稿 #92DBFF，是可点入口，不占用文字色阶。
-   行高写死 1.2（16.8px）：不写默认 normal 会撑到 20px，把下方列表压低。 */
+/* 「更多 ›」：设计稿 #222:827 —— PingFang SC 13px / #92DBFF */
 .alp__more {
-  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
-  font-size: clamp(14px, calc(14 * var(--min-scale)), 14px);
-  line-height: 1.2;
+  font-family: 'PingFang SC', 'Alibaba PuHuiTi', sans-serif;
+  font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
+  line-height: vh(16.8);
   color: #92dbff;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-/* ===== 警情列表：单容器（设计稿 #80:4899） =====
-   底 rgba(0,31,60,.5)、圆角 4、内距 6px 8px、行间距 8。
-   底色与卡片玻璃底只差一档，没有这条深底 + 圆角 4 的边界，
-   列表会跟卡片底糊在一起，看不出是一块独立列表。 */
+/* ===== 警情列表（设计稿 #80:4899）：内距 6px、圆角 6px、无底色 ===== */
 .alp__list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: vh(8);
-  padding: vh(6) vw(8);
-  border-radius: vw(4);
-  background: rgba(0, 31, 60, 0.5);
+  padding: vh(6);
+  border-radius: vw(6);
   overflow: hidden;
 }
 
-/* 每条 2 行；行间虚线（设计稿 1px #234972，2-2 虚线）。
-   flex:1 让 4 条均分列表高度 —— 大屏放大后列表容器变高，行不跟着撑开会
-   在容器底部留一条空带。
-   行内上下内距取 2px（设计稿 6px）：设计稿的 6px + 行间距 8px 是配着
-   5 条、且第 4 条被卡片底边裁掉一行的版式算出来的；本卡保持 4 条完整可见，
-   内距收 4px 才排得下（实测 4 条各 47.35px，内容 47.8px）。 */
+/**
+ * 条目：设计稿 EL-d2ca2351 —— 图标 + 两行文本 + 时间，间距 16。
+ * flex:1 让 4 条均分列表净高；行间只有 1px 虚线（2-2），无额外间距。
+ */
 .alp__row {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: vh(7);
-  padding: vh(2) 0;
-  border-bottom: 1px dashed #234972;
+  align-items: center;
+  gap: vw(16);
+  border-bottom: 1px dashed rgba(101, 154, 199, 0.24);
   /* 可点：点开警情弹窗看详情 */
   cursor: pointer;
   transition: background 0.18s;
+}
+
+/* 最后一条不画虚线（设计稿渲染结果如此） */
+.alp__row:last-child {
+  border-bottom: 0;
 }
 
 .alp__row:hover {
@@ -323,68 +416,55 @@ const visibleRows = computed(() => ALARM_ROWS.slice(0, VISIBLE_ROWS))
   outline-offset: -1px;
 }
 
-.alp__row-head,
-.alp__row-loc {
-  /* 不让位置行被压扁：视口窄时行盒会先于内容缩小，
-     位置行被压到 1px 高 —— 文字不是被裁掉而是整行消失，看不出来是bug。
-     加 flex-shrink:0 后行为与右下「隐患排查治理」一致：宁可溢出被裁，
-     不做无声消失（该卡同一份改法见 FireOverviewPassivePanel）。 */
+.alp__row-icon {
   flex-shrink: 0;
+  width: min(vw(24), vh(24));
+  height: min(vw(24), vh(24));
+  display: block;
 }
 
-.alp__row-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: vw(8);
+/* 事件与地点（设计稿 EL-282affcf）：纵向居中、行间距 2 */
+.alp__row-main {
+  flex: 1;
   min-width: 0;
-}
-
-/* 角标 → 标题的间距 8px（设计稿 EL-235879b0）。
-   实测设计 PNG：角标描边右缘 CSS 54.5，标题文字起笔 CSS 64.5，差 8~10px。
-   注意与右下「隐患排查治理」不同 —— 那张卡的间距是 16px（EL-2ee873d7），
-   两张卡的设计本来就不一样，不要互抄。 */
-.alp__row-lead {
   display: flex;
-  align-items: center;
-  gap: vw(8);
-  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: vh(2);
 }
 
-/* 胶囊角标：内距 2px 6px、圆角 4、1px 异常红描边
-   底色分两层：先一层深蓝压住底色，再叠红色径向渐变。
-   只叠渐变的话，角标红字压在自己那层浅红上，实测只有 4.31:1，达不到 4.5:1 底线。 */
-.alp__badge {
-  @include fire-badge(255, 128, 128, 0.16, 0.2);
-}
-
+/* 事件名：设计稿 13px / #96BEE9 */
 .alp__row-title {
-  @include fire-label(14);
-  color: var(--fire-text-label);
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
+  line-height: vh(20);
+  color: #96bee9;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* 标题做成按钮（整行可点的键盘入口）：复位浏览器默认按钮外观 */
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
+/* 地点：设计稿 13px / #789ABF / 行高 18 */
+.alp__row-loc {
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
+  line-height: vh(18);
+  color: #789abf;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 时间：设计稿 13px / #96BEE9 */
 .alp__row-time {
-  @include fire-sub(14);
   flex-shrink: 0;
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
+  line-height: vh(20);
+  color: #96bee9;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 位置：行内辅助信息，比标题弱一级 */
-.alp__row-loc {
-  @include fire-sub(14);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* ⓘ 说明气泡的样式在共用的 FireInfoTip.vue 里，本卡不再另写一份 */
 </style>
