@@ -27,7 +27,12 @@
 
         <!-- 右列：实时警情监控（上）/ 隐患排查治理（下） -->
         <div class="col col--right">
-          <FireOverviewAlarmPanel class="col__item col__item--top" @alarm-click="openAlarm" />
+          <FireOverviewAlarmPanel
+            class="col__item col__item--top"
+            @alarm-click="openAlarm"
+            @open-more="openAlarmTable()"
+            @open-kpi="onAlarmKpi"
+          />
           <FireOverviewPassivePanel
             class="col__item col__item--bottom"
             @open-tasks="openTaskDialog"
@@ -60,9 +65,9 @@
 
     <!-- ===== 隐患排查治理：列表浮层（未闭环隐患 / 排查任务共用一个组件） ===== -->
     <EbikeV2HazardTableDialog
-      v-model="hazardTableOpen"
-      v-bind="hazardTableConfig"
-      @row-click="onHazardTableRowClick"
+      v-model="tableOpen"
+      v-bind="tableConfig"
+      @row-click="onTableRowClick"
     />
 
     <!-- ===== 隐患详情抽屉（只读，含整改前后照片与整改时间线） ===== -->
@@ -111,6 +116,24 @@ import {
   hazardListCards,
   taskListCards,
 } from './components/ebike-v2/hazard/hazard-dialog'
+import type {
+  HazardDialogCard,
+  HazardDialogColumn,
+  HazardDialogFilter,
+} from './components/ebike-v2/hazard/hazard-dialog'
+import {
+  ALARM_BADGE_COLORS,
+  ALARM_DATE_FIELD,
+  ALARM_DIALOG_TITLE,
+  ALARM_DIALOG_TITLE_ICON,
+  ALARM_LIST_COLUMNS,
+  ALARM_LIST_FILTERS,
+  ALARM_LIST_ROWS,
+  ALARM_SEARCH_FIELDS,
+  alarmFilterOfKpi,
+  alarmListCards,
+  alarmRowOf,
+} from './components/ebike-v2/alarm/alarm-dialog'
 import { hazardOf, type HazardRow } from './components/ebike-v2/hazard/hazard-data'
 import EbikeV2RealTimeAlarm from './components/ebike-v2/pages/EbikeV2RealTimeAlarm.vue'
 import EbikeV2SystemMonitor from './components/ebike-v2/pages/EbikeV2SystemMonitor.vue'
@@ -124,7 +147,7 @@ import {
   setAlarmConfirmHandler,
   showAlarmPopup,
 } from './components/common/alarm-popup'
-import type { AlarmRow } from './components/ebike-v2/fire/fire-mock'
+import type { AlarmKpi, AlarmRow } from './components/ebike-v2/fire/fire-mock'
 import { provideCampusModel, type CampusModelApi } from './components/ebike-v2/useCampusModel'
 
 /** 模型实例：模型区悬浮控件（建筑导航 / 昼夜切换）通过 provide/inject 取用 */
@@ -214,54 +237,95 @@ function onAlarmConfirm(payload: AlarmConfirmPayload) {
 }
 
 /**
- * ===== 隐患排查治理：页内浮层 =====
+ * ===== 列表浮层：隐患排查治理 + 实时警情监控 =====
  *
- * 三个入口都在右下角那张卡上（FireOverviewPassivePanel）：
+ * 隐患排查治理的三个入口都在右下角那张卡上（FireOverviewPassivePanel）：
  *   点「本月排查任务」汇总块 → 排查任务浮层
  *   点「未闭环隐患」汇总块 / 点「更多 ›」→ 未闭环隐患浮层
  *   点列表行 → 隐患详情浮层
  *
+ * 实时警情监控的入口在右上那张卡上（FireOverviewAlarmPanel）：
+ *   点「更多 ›」→ 警情全量列表浮层
+ *   点 4 个 KPI 计数 → 同一个浮层，按该档位预筛
+ *   点列表行 → 警情弹窗（浮层保持打开）
+ *
  * 浮层本体挂在总览页，与警情弹窗同一层级：
  * 不跳路由、不开新标签 —— 值守场景不能把人带离大屏。
  */
-const hazardTableOpen = ref(false)
-const hazardTableKind = ref<'hazard' | 'task'>('hazard')
+const tableOpen = ref(false)
+const tableKind = ref<'hazard' | 'task' | 'alarm'>('hazard')
+/** 实时警情浮层的预筛（来自 4 个 KPI 卡）；只在 alarm 这一档生效 */
+const alarmPreset = ref<Record<string, string>>({})
+
+/** 列表浮层组件的入参（不含 v-model） */
+interface TableDialogConfig {
+  title: string
+  variant: 'hazard' | 'task'
+  cards: HazardDialogCard[]
+  columns: HazardDialogColumn[]
+  filters: HazardDialogFilter[]
+  rows: Record<string, string>[]
+  badgeColors: Record<string, string>
+  dateField: string
+  searchFields: string[]
+  searchPlaceholder: string
+  titleIcon?: string
+  initialFilters?: Record<string, string>
+}
 
 /**
- * 列表浮层配置：未闭环隐患与排查任务共用同一个渲染组件，
- * 差异全部落在 hazard-dialog.ts 的配置里（统计卡 / 列 / 筛选 / 角标配色 /
- * 日期字段 / 搜索字段 / 版式变体）。
+ * 列表浮层配置：未闭环隐患、排查任务、实时警情三张表共用同一个渲染组件，
+ * 差异全部落在各自的配置里（统计卡 / 列 / 筛选 / 角标配色 / 日期字段 /
+ * 搜索字段 / 版式变体）。
  *
  * 排查任务按设计稿 #245:4784「Dialog - 隐患排查任务」：标题、搜索占位、
  * 工具条控件顺序（下拉在前）与任务版式变体都取自设计稿；数值仍是 mock 统计值。
+ * 实时警情没有设计稿，版式照隐患浮层范式（`alarm/alarm-dialog.ts`）。
  */
-const hazardTableConfig = computed(() =>
-  hazardTableKind.value === 'task'
-    ? {
-        title: '隐患排查任务',
-        variant: 'task' as const,
-        cards: taskListCards(),
-        columns: TASK_LIST_COLUMNS,
-        filters: TASK_LIST_FILTERS,
-        rows: TASK_LIST_ROWS,
-        badgeColors: TASK_BADGE_COLORS,
-        dateField: TASK_DATE_FIELD,
-        searchFields: TASK_SEARCH_FIELDS,
-        searchPlaceholder: '任务名称/计划名称',
-      }
-    : {
-        title: '未闭环隐患',
-        variant: 'hazard' as const,
-        cards: hazardListCards(),
-        columns: HAZARD_LIST_COLUMNS,
-        filters: HAZARD_LIST_FILTERS,
-        rows: HAZARD_LIST_ROWS,
-        badgeColors: HAZARD_BADGE_COLORS,
-        dateField: HAZARD_DATE_FIELD,
-        searchFields: HAZARD_SEARCH_FIELDS,
-        searchPlaceholder: '描述/位置',
-      },
-)
+const tableConfig = computed<TableDialogConfig>(() => {
+  if (tableKind.value === 'task') {
+    return {
+      title: '隐患排查任务',
+      variant: 'task',
+      cards: taskListCards(),
+      columns: TASK_LIST_COLUMNS,
+      filters: TASK_LIST_FILTERS,
+      rows: TASK_LIST_ROWS,
+      badgeColors: TASK_BADGE_COLORS,
+      dateField: TASK_DATE_FIELD,
+      searchFields: TASK_SEARCH_FIELDS,
+      searchPlaceholder: '任务名称/计划名称',
+    }
+  }
+  if (tableKind.value === 'alarm') {
+    return {
+      title: ALARM_DIALOG_TITLE,
+      variant: 'hazard',
+      cards: alarmListCards(),
+      columns: ALARM_LIST_COLUMNS,
+      filters: ALARM_LIST_FILTERS,
+      rows: ALARM_LIST_ROWS,
+      badgeColors: ALARM_BADGE_COLORS,
+      dateField: ALARM_DATE_FIELD,
+      searchFields: ALARM_SEARCH_FIELDS,
+      searchPlaceholder: '内容/设备/位置',
+      titleIcon: ALARM_DIALOG_TITLE_ICON,
+      initialFilters: alarmPreset.value,
+    }
+  }
+  return {
+    title: '未闭环隐患',
+    variant: 'hazard',
+    cards: hazardListCards(),
+    columns: HAZARD_LIST_COLUMNS,
+    filters: HAZARD_LIST_FILTERS,
+    rows: HAZARD_LIST_ROWS,
+    badgeColors: HAZARD_BADGE_COLORS,
+    dateField: HAZARD_DATE_FIELD,
+    searchFields: HAZARD_SEARCH_FIELDS,
+    searchPlaceholder: '描述/位置',
+  }
+})
 
 /** 隐患详情抽屉 */
 const hazardDetailOpen = ref(false)
@@ -275,8 +339,8 @@ const hazardDetailKey = ref('')
  */
 function backToHazardList() {
   hazardDetailOpen.value = false
-  hazardTableKind.value = 'hazard'
-  hazardTableOpen.value = true
+  tableKind.value = 'hazard'
+  tableOpen.value = true
 }
 
 /** 抽屉顶栏「上一条 / 下一条」：换成相邻隐患，抽屉保持打开 */
@@ -289,16 +353,34 @@ const currentHazard = computed(() => hazardOf(hazardDetailKey.value) ?? null)
 
 /** 打开未闭环隐患浮层 */
 function openHazardDialog() {
-  hazardTableKind.value = 'hazard'
+  tableKind.value = 'hazard'
   hazardDetailOpen.value = false
-  hazardTableOpen.value = true
+  tableOpen.value = true
 }
 
 /** 打开排查任务浮层 */
 function openTaskDialog() {
-  hazardTableKind.value = 'task'
+  tableKind.value = 'task'
   hazardDetailOpen.value = false
-  hazardTableOpen.value = true
+  tableOpen.value = true
+}
+
+/**
+ * 打开实时警情列表浮层（右上「实时警情监控」卡的二级页）
+ *
+ * `preset` 来自 4 个 KPI 卡：点哪个计数就按哪个档位预筛；「更多 ›」不传，
+ * 看全量。预筛值在打开之前落定 —— 浮层在打开那一刻读一次 `initialFilters`。
+ */
+function openAlarmTable(preset?: Record<string, string>) {
+  tableKind.value = 'alarm'
+  alarmPreset.value = preset ?? {}
+  hazardDetailOpen.value = false
+  tableOpen.value = true
+}
+
+/** 点 KPI 计数 → 按该档位预筛打开列表 */
+function onAlarmKpi(kpi: AlarmKpi) {
+  openAlarmTable(alarmFilterOfKpi(kpi.key))
 }
 
 /**
@@ -308,22 +390,31 @@ function openTaskDialog() {
  */
 function openHazardDetail(row: HazardRow) {
   hazardDetailKey.value = row.key
-  hazardTableOpen.value = false
+  tableOpen.value = false
   hazardDetailOpen.value = true
 }
 
 /**
  * 列表浮层里的行点击。
  *
- * 隐患行 → 详情浮层；任务行 → 任务详情页本轮不做，给明示反馈，
- * 不静默无响应（用户会以为是自己点歪了）。
+ * 警情行 → 警情弹窗，列表浮层**保持打开**：弹窗由全局宿主渲染，与浮层同为
+ *   z-index 10040、DOM 靠后所以盖在浮层上面；关掉弹窗就回到列表，不用重新
+ *   从卡片进来。Esc 由浮层让给弹窗（见组件 onKeydown），一次只关最上面那层。
+ * 隐患行 → 详情浮层（两个浮层不叠着开）；任务行 → 任务详情页本轮不做，
+ * 给明示反馈，不静默无响应（用户会以为是自己点歪了）。
  */
-function onHazardTableRowClick(row: Record<string, string>) {
-  if (hazardTableKind.value === 'hazard') {
+function onTableRowClick(row: Record<string, string>) {
+  if (tableKind.value === 'alarm') {
+    const alarm = alarmRowOf(row.alarmKey)
+    if (alarm) openAlarm(alarm)
+    else showToast('未找到该条警情的详情')
+    return
+  }
+  if (tableKind.value === 'hazard') {
     const h = hazardOf(row.hazardKey)
     if (h) {
       hazardDetailKey.value = h.key
-      hazardTableOpen.value = false
+      tableOpen.value = false
       hazardDetailOpen.value = true
       return
     }
@@ -342,7 +433,7 @@ function toggleClean() {
   // 进入全屏：收起助手浮层与建筑导航面板，画面上不留任何浮层
   agentOpen.value = false
   closeAlarmPopup()
-  hazardTableOpen.value = false
+  tableOpen.value = false
   hazardDetailOpen.value = false
   campusRef.value?.togglePoiPanel(false)
 }

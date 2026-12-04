@@ -1,5 +1,5 @@
 <template>
-  <div class="agent-workbench" :class="{ light: !isDark, embedded }">
+  <div class="agent-workbench" :class="{ light: !isDark, embedded, 'is-closable': closable }">
     <!-- ===== 左栏：会话列表 ===== -->
     <aside class="col col-left" :class="{ collapsed: leftCollapsed }" :style="{ width: leftCollapsed ? 0 : leftWidth + 'px' }">
       <div class="brand">
@@ -91,10 +91,6 @@
           @click="rightCollapsed = !rightCollapsed"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="14" x="4" y="5" rx="2" /><path d="M14.5 5v14" /></svg>
-        </button>
-        <!-- 关闭按钮：仅嵌入大屏浮层时出现（独立工作台由浏览器标签页关闭） -->
-        <button v-if="closable" class="col-expand-btn close-btn" title="关闭小尼平安" @click="emit('close')">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
@@ -339,6 +335,19 @@
         <p v-else class="role-dialog-hint">选择身份即代表同意《用户协议》和《隐私政策》</p>
       </div>
     </div>
+
+    <!-- 关闭按钮：仅嵌入大屏浮层时出现（独立工作台由浏览器标签页关闭）。
+         钉在整个浮层的右上角，而不是中栏标题栏内 —— 右栏（调用时间线 / 产物）展开后
+         中栏标题栏会被挤到中间，关闭入口就不再是浮层右上角了。 -->
+    <button
+      v-if="closable"
+      class="col-expand-btn close-btn wb-close"
+      title="关闭小尼平安"
+      aria-label="关闭"
+      @click="emit('close')"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
   </div>
 
   <!-- 图片悬浮预览（Teleport 到 body，规避父容器 overflow:hidden 截断） -->
@@ -1058,6 +1067,8 @@ function downloadArtifact() {
   color: var(--text-1);
   font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   overflow: hidden;
+  /* 关闭按钮（.wb-close）以整个浮层为定位参照，钉在浮层右上角 */
+  position: relative;
 }
 
 /* 嵌入模式：铺满父容器（大屏浮层），不占用 100vw/100vh 独立整屏 */
@@ -1162,6 +1173,15 @@ function downloadArtifact() {
 
 /* 关闭按钮（仅嵌入大屏浮层）：与折叠按钮同款，悬停转红区分 */
 .close-btn:hover { background: rgba(248, 113, 113, 0.14); color: var(--red); }
+
+/* 关闭按钮钉在浮层右上角（右栏展开后仍在右上角）；右栏 tabs 右侧让位，避免被压住 */
+.wb-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 40;
+}
+.agent-workbench.is-closable .right-tabs { padding-right: 52px; }
 
 /* 语音通话入口：与折叠按钮同款，悬停用强调色区分 */
 .voice-entry-btn:hover { background: var(--accent-soft); color: var(--accent); }

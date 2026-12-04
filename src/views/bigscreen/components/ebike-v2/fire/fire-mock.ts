@@ -277,10 +277,11 @@ export type AlarmIcon = 'fire' | 'warn' | 'fault' | 'shield'
 export interface AlarmRow {
   key: string
   /**
-   * 警情档位文案（故障 / 预警）。
+   * 警情档位文案（火警 / 预警 / 故障 / 屏蔽）。
    *
    * 「实时警情监控」卡按设计稿 80:4899 改用图标表达档位，不再渲染角标；
-   * 该字段仍被警情弹窗（alarm-dialog-data.ts 的 detailOf）使用，不要删。
+   * 该字段仍被警情弹窗（alarm-dialog-data.ts 的 detailOf）与二级列表浮层
+   * （alarm/alarm-dialog.ts 的类型筛选）使用，不要删。
    */
   badge: string
   /** 列表左侧图标：与档位一一对应（设计稿原图 24×24） */
@@ -289,23 +290,251 @@ export interface AlarmRow {
   title: string
   /** 完整时间戳 */
   time: string
-  /** 发生位置 */
+  /** 发生位置（卡片列表用的短位置） */
   location: string
+
+  /* ===== 以下为二级列表浮层与警情弹窗用的设备侧信息（卡片列表不渲染） ===== */
+
+  /** 告警设备 */
+  device?: string
+  /** 告警位置（详细到单元 / 楼层） */
+  position?: string
+  /** 管理单元（园区/楼栋） */
+  unit?: string
+  /** 所属系统（火灾报警 / 消防水 / 电气火灾 / 气体灭火 / 防排烟 / 防火门 / 应急疏散 / 消防电源） */
+  system?: string
+  /** 设备编码 */
+  code?: string
+  /** 告警值 */
+  value?: string
+  /** 设备联系人 */
+  contact?: string
+  /** 设备运行状态（弹窗「设备运行状态」栏） */
+  deviceStatus?: string
 }
 
 /**
- * 最近警情（设计稿 80:4899 列表容器：图标 + 事件名/地点两行 + 右侧时间）
+ * 警情设备档案（事件 → 设备侧信息的归属表）
+ *
+ * 一台设备可以有多条警情（持续报警），事件表只存 key 与告警值，
+ * 设备名 / 位置 / 系统 / 编码 / 联系人从这里取 —— 同一台设备在卡片列表、
+ * 二级列表浮层、警情弹窗三处的说法不会各写一遍。
+ *
+ * `short` 是卡片列表那一行显示的短位置（= AlarmRow.location），
+ * `position` 是弹窗与二级列表里的详细位置。
+ */
+interface AlarmDeviceSpec {
+  device: string
+  short: string
+  position: string
+  unit: string
+  system: string
+  code: string
+  contact: string
+}
+
+const ALARM_DEVICES = {
+  gas2f: {
+    device: '可燃气体探测器',
+    short: '2 号楼 燃气报警器',
+    position: '2 号楼 1 单元 厨房',
+    unit: '林业大学雄安校区/2 号楼',
+    system: '火灾报警',
+    code: 'RQ-GAS-2F-0032',
+    contact: '张建国 13903331234',
+  },
+  tempCanteen: {
+    device: '缆式感温探测器',
+    short: '第一食堂 电缆温度',
+    position: '第一食堂 后厨配电箱',
+    unit: '林业大学雄安校区/第一食堂',
+    system: '电气火灾',
+    code: 'RJ-TEMP-C01-0008',
+    contact: '赵敏 13903332345',
+  },
+  evacHospital: {
+    device: '疏散通道占用检测器',
+    short: '校医院 疏散通道',
+    position: '校医院 2 层 疏散通道',
+    unit: '林业大学雄安校区/校医院',
+    system: '应急疏散',
+    code: 'XS-OCC-YY-0014',
+    contact: '孙丽 13903336789',
+  },
+  volt3f: {
+    device: '三相电压监测模块',
+    short: '3 号楼 2 单元 5 层',
+    position: '3 号楼 2 单元 5 层 配电间',
+    unit: '林业大学雄安校区/3 号楼',
+    system: '消防电源',
+    code: 'DY-VOL-3F-0117',
+    contact: '李国强 13903335678',
+  },
+  press1f: {
+    device: '消防水压监测终端',
+    short: '1 号楼 消火栓',
+    position: '1 号楼 1 单元 消火栓',
+    unit: '林业大学雄安校区/1 号楼',
+    system: '消防水',
+    code: 'XJ-PRESS-1F-0021',
+    contact: '王海涛 13903339012',
+  },
+  smoke4f: {
+    device: '感烟探测器',
+    short: '4 号楼 3 层 走道',
+    position: '4 号楼 3 层 走道',
+    unit: '林业大学雄安校区/4 号楼',
+    system: '火灾报警',
+    code: 'YG-SMOKE-4F-0102',
+    contact: '陈志强 13903337890',
+  },
+  leak2f: {
+    device: '剩余电流探测器',
+    short: '2 号楼 2 单元 配电箱',
+    position: '2 号楼 2 单元 1 层 配电箱',
+    unit: '林业大学雄安校区/2 号楼',
+    system: '电气火灾',
+    code: 'DQ-LEAK-2F-0056',
+    contact: '张建国 13903331234',
+  },
+  smokeValve3b: {
+    device: '排烟防火阀',
+    short: '3 号楼 排烟机房',
+    position: '3 号楼 地下室 排烟机房',
+    unit: '林业大学雄安校区/3 号楼',
+    system: '防排烟',
+    code: 'PY-VALVE-3B-0019',
+    contact: '刘建军 13903333456',
+  },
+  gasLib: {
+    device: '气体灭火瓶组压力传感器',
+    short: '图书馆 气瓶间',
+    position: '图书馆 1 层 气瓶间',
+    unit: '林业大学雄安校区/图书馆',
+    system: '气体灭火',
+    code: 'QT-PRESS-LIB-0003',
+    contact: '马海燕 13903338901',
+  },
+  doorMag1f: {
+    device: '防火门门磁',
+    short: '1 号楼 2 单元 楼梯间',
+    position: '1 号楼 2 单元 3 层 楼梯间',
+    unit: '林业大学雄安校区/1 号楼',
+    system: '防火门',
+    code: 'FM-MAG-1F-0027',
+    contact: '王海涛 13903339012',
+  },
+  pumpRoom: {
+    device: '消防泵控制柜',
+    short: '泵房 1# 消防主泵',
+    position: '泵房 1# 消防主泵控制柜',
+    unit: '林业大学雄安校区/泵房',
+    system: '消防水',
+    code: 'BZ-PUMP-1-0002',
+    contact: '吴建民 13903334567',
+  },
+  light2f: {
+    device: '应急照明控制器',
+    short: '2 号楼 1 层 应急照明',
+    position: '2 号楼 1 层 配电间',
+    unit: '林业大学雄安校区/2 号楼',
+    system: '应急疏散',
+    code: 'YJ-LIGHT-2F-0004',
+    contact: '孙丽 13903336789',
+  },
+  hydrantBtn3f: {
+    device: '消火栓按钮',
+    short: '3 号楼 1 单元 消火栓',
+    position: '3 号楼 1 单元 2 层 消火栓箱',
+    unit: '林业大学雄安校区/3 号楼',
+    system: '火灾报警',
+    code: 'XH-BTN-3F-0031',
+    contact: '刘建军 13903333456',
+  },
+} satisfies Record<string, AlarmDeviceSpec>
+
+/** 一条警情事件（设备侧信息按 dev 归属到 ALARM_DEVICES） */
+interface AlarmEventSpec {
+  key: string
+  badge: '火警' | '预警' | '故障' | '屏蔽'
+  icon: AlarmIcon
+  title: string
+  time: string
+  dev: keyof typeof ALARM_DEVICES
+  value: string
+  deviceStatus: string
+}
+
+/**
+ * 警情事件表（时间倒序：最新在前）
+ *
+ * 前 5 条（a1–a5）是「实时警情监控」卡一直显示的那几条，可见字段与重构前
+ * 完全一致 —— 卡片取前 4 条，所以一级卡的列表内容不受本次扩充影响。
+ * a6 起的 21 条给二级列表浮层用：凑够 3 页（10 条/页），让筛选、搜索、
+ * 日期区间、分页都是真能用的，而不是在 5 条数据上假装翻页。
+ *
+ * 口径：四档位与一级卡 KPI 同源（KPI 是**点位状态数**，单位「台」；
+ * 这里是**事件**，单位「件」，一台设备可持续上报多条）。
+ * 火警当前为 0 —— 与 KPI「火警 0」一致，所以类型筛选选到火警是空表。
+ */
+const ALARM_EVENTS: AlarmEventSpec[] = [
+  { key: 'a1', badge: '预警', icon: 'warn', title: '燃气预警', time: '2026-11-02 15:41', dev: 'gas2f', value: '25%LEL', deviceStatus: '预警（可燃气体浓度超限）' },
+  { key: 'a2', badge: '故障', icon: 'fault', title: '欠压故障', time: '2026-11-02 15:12', dev: 'volt3f', value: '176V', deviceStatus: '故障（电压低于下限）' },
+  { key: 'a3', badge: '故障', icon: 'fault', title: '通讯中断', time: '2026-11-02 14:55', dev: 'press1f', value: '0.28MPa', deviceStatus: '离线（通讯中断）' },
+  { key: 'a4', badge: '预警', icon: 'warn', title: '烟感误报', time: '2026-11-02 14:31', dev: 'tempCanteen', value: '68℃', deviceStatus: '预警（温度超限）' },
+  { key: 'a5', badge: '预警', icon: 'warn', title: '疏散通道占用', time: '2026-11-02 13:58', dev: 'evacHospital', value: '占用', deviceStatus: '预警（疏散通道被占用）' },
+  { key: 'a6', badge: '预警', icon: 'warn', title: '燃气浓度超限', time: '2026-11-02 11:20', dev: 'gas2f', value: '25%LEL', deviceStatus: '预警（可燃气体浓度超限）' },
+  { key: 'a7', badge: '屏蔽', icon: 'shield', title: '探测器屏蔽', time: '2026-11-02 10:15', dev: 'smoke4f', value: '已屏蔽', deviceStatus: '屏蔽（探测器被临时屏蔽，不再上报）' },
+  { key: 'a8', badge: '故障', icon: 'fault', title: '欠压故障', time: '2026-11-02 09:36', dev: 'volt3f', value: '176V', deviceStatus: '故障（电压低于下限）' },
+  { key: 'a9', badge: '预警', icon: 'warn', title: '剩余电流超限', time: '2026-11-02 08:22', dev: 'leak2f', value: '320mA', deviceStatus: '预警（剩余电流超限）' },
+  { key: 'a10', badge: '故障', icon: 'fault', title: '通讯中断', time: '2026-11-01 21:03', dev: 'press1f', value: '无数据', deviceStatus: '离线（通讯中断）' },
+  { key: 'a11', badge: '预警', icon: 'warn', title: '电缆温度超限', time: '2026-11-01 18:05', dev: 'tempCanteen', value: '68℃', deviceStatus: '预警（温度超限）' },
+  { key: 'a12', badge: '预警', icon: 'warn', title: '疏散通道占用', time: '2026-11-01 14:40', dev: 'evacHospital', value: '占用', deviceStatus: '预警（疏散通道被占用）' },
+  { key: 'a13', badge: '故障', icon: 'fault', title: '阀门无反馈', time: '2026-11-01 11:30', dev: 'smokeValve3b', value: '未反馈', deviceStatus: '故障（阀门状态无反馈）' },
+  { key: 'a14', badge: '预警', icon: 'warn', title: '燃气浓度超限', time: '2026-11-01 09:12', dev: 'gas2f', value: '22%LEL', deviceStatus: '预警（可燃气体浓度超限）' },
+  { key: 'a15', badge: '故障', icon: 'fault', title: '欠压故障', time: '2026-10-31 22:18', dev: 'volt3f', value: '181V', deviceStatus: '故障（电压低于下限）' },
+  { key: 'a16', badge: '预警', icon: 'warn', title: '剩余电流超限', time: '2026-10-31 15:09', dev: 'leak2f', value: '305mA', deviceStatus: '预警（剩余电流超限）' },
+  { key: 'a17', badge: '预警', icon: 'warn', title: '瓶组压力偏低', time: '2026-10-31 13:25', dev: 'gasLib', value: '3.8MPa', deviceStatus: '预警（瓶组压力低于下限）' },
+  { key: 'a18', badge: '故障', icon: 'fault', title: '门磁通讯中断', time: '2026-10-30 20:11', dev: 'doorMag1f', value: '无数据', deviceStatus: '离线（通讯中断）' },
+  { key: 'a19', badge: '故障', icon: 'fault', title: '数据异常', time: '2026-10-30 16:27', dev: 'press1f', value: '—', deviceStatus: '故障（上报数据超出量程）' },
+  { key: 'a20', badge: '故障', icon: 'fault', title: '阀门无反馈', time: '2026-10-30 09:14', dev: 'smokeValve3b', value: '未反馈', deviceStatus: '故障（阀门状态无反馈）' },
+  { key: 'a21', badge: '故障', icon: 'fault', title: '主泵故障', time: '2026-10-29 16:20', dev: 'pumpRoom', value: '未运行', deviceStatus: '故障（主泵故障停机）' },
+  { key: 'a22', badge: '预警', icon: 'warn', title: '电池容量不足', time: '2026-10-28 19:02', dev: 'light2f', value: '62%', deviceStatus: '预警（备电容量低于下限）' },
+  { key: 'a23', badge: '预警', icon: 'warn', title: '漏电流预警', time: '2026-10-28 10:41', dev: 'leak2f', value: '288mA', deviceStatus: '预警（剩余电流超限）' },
+  { key: 'a24', badge: '故障', icon: 'fault', title: '执行机构故障', time: '2026-10-27 17:52', dev: 'smokeValve3b', value: '未动作', deviceStatus: '故障（执行机构未动作）' },
+  { key: 'a25', badge: '故障', icon: 'fault', title: '按钮通讯中断', time: '2026-10-27 08:33', dev: 'hydrantBtn3f', value: '无数据', deviceStatus: '离线（通讯中断）' },
+  { key: 'a26', badge: '预警', icon: 'warn', title: '瓶组压力偏低', time: '2026-10-26 09:48', dev: 'gasLib', value: '3.9MPa', deviceStatus: '预警（瓶组压力低于下限）' },
+]
+
+/**
+ * 实时警情（设计稿 80:4899 列表容器：图标 + 事件名/地点两行 + 右侧时间）
  *
  * 图标按档位取设计稿原图：故障 → 问号（#FFA600）、火警 → 火（#FF8080）、
  * 预警 → 警灯（#FF8080）、屏蔽 → 眼睛（#92DBFF）。
+ *
+ * 这一份是**全站大屏警情的唯一数据源**：一级卡取前 4 条，二级列表浮层取全量
+ * （`alarm/alarm-dialog.ts`），警情弹窗按 key 取详情（`alarm-dialog-data.ts`）。
+ * 不要在别处再抄一份警情表。
  */
-export const ALARM_ROWS: AlarmRow[] = [
-  { key: 'a1', badge: '预警', icon: 'warn', title: '燃气预警', time: '2026-11-02 15:41', location: '2 号楼 燃气报警器' },
-  { key: 'a2', badge: '故障', icon: 'fault', title: '欠压故障', time: '2026-11-02 15:12', location: '3 号楼 2 单元 5 层' },
-  { key: 'a3', badge: '故障', icon: 'fault', title: '通讯中断', time: '2026-11-02 14:55', location: '1 号楼 消火栓' },
-  { key: 'a4', badge: '预警', icon: 'warn', title: '烟感误报', time: '2026-11-02 14:31', location: '第一食堂 电缆温度' },
-  { key: 'a5', badge: '预警', icon: 'warn', title: '疏散通道占用', time: '2026-11-02 13:58', location: '校医院 疏散通道' },
-]
+export const ALARM_ROWS: AlarmRow[] = ALARM_EVENTS.map((e) => {
+  const d = ALARM_DEVICES[e.dev]
+  return {
+    key: e.key,
+    badge: e.badge,
+    icon: e.icon,
+    title: e.title,
+    time: e.time,
+    location: d.short,
+    device: d.device,
+    position: d.position,
+    unit: d.unit,
+    system: d.system,
+    code: d.code,
+    contact: d.contact,
+    value: e.value,
+    deviceStatus: e.deviceStatus,
+  }
+})
 
 /**
  * 消防水系统告警（演示数据）

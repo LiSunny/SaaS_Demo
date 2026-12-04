@@ -33,6 +33,16 @@
       <div class="msg-drawer-head">
         <span class="msg-drawer-title">通知公告</span>
         <button class="msg-drawer-more" type="button" @click="goAll">全部</button>
+        <button
+          v-if="isWide"
+          class="msg-drawer-close"
+          type="button"
+          title="关闭"
+          aria-label="关闭"
+          @click="visible = false"
+        >
+          <AppIcon name="Close" class="msg-drawer-close-icon" />
+        </button>
       </div>
 
       <div class="msg-drawer-body" :class="currentId ? 'is-detail' : 'is-list'">
@@ -94,6 +104,16 @@
           <span>返回</span>
         </button>
         <span class="msg-drawer-title">消息通知列表</span>
+        <button
+          v-if="isWide"
+          class="msg-drawer-close"
+          type="button"
+          title="关闭"
+          aria-label="关闭"
+          @click="visible = false"
+        >
+          <AppIcon name="Close" class="msg-drawer-close-icon" />
+        </button>
       </div>
 
       <div class="msg-drawer-body is-all">
@@ -133,6 +153,16 @@
             <AppIcon name="chevron-up" class="msg-nav-icon" />
           </button>
         </div>
+        <button
+          v-if="isWide"
+          class="msg-drawer-close"
+          type="button"
+          title="关闭"
+          aria-label="关闭"
+          @click="visible = false"
+        >
+          <AppIcon name="Close" class="msg-drawer-close-icon" />
+        </button>
       </div>
 
       <div class="msg-drawer-body is-detail">
@@ -168,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/base/AppIcon.vue'
 import NotificationContent from '@/components/business/NotificationContent.vue'
 import NotificationTable from '@/components/business/NotificationTable.vue'
@@ -217,6 +247,53 @@ const visible = computed({
 
 /** 宽度：最近列表窄一些；全部列表与详情同宽 */
 const drawerSize = computed(() => (view.value === 'list' ? LIST_SIZE : WIDE_SIZE))
+
+/* ============================================================
+ * 超宽抽屉的右上角关闭入口
+ *
+ * 规则：抽屉实测宽度超过窗口一半时，右上角要有关闭 icon 按钮。
+ * 本抽屉关闭了 el-drawer 自带头部（with-header=false），三个视图的头部都没有关闭控件，
+ * 平时靠遮罩 / Esc 关；一旦宽度超过窗口一半（720px 态在 ≤1440 的窗口下就会），
+ * 关闭入口必须补上。
+ *
+ * 判超宽用运行时实测宽度（getBoundingClientRect().width）对比 window.innerWidth / 2，
+ * 不按 400 / 720 这两个设定值判 —— 窗口尺寸是变量。
+ * ============================================================ */
+const isWide = ref(false)
+
+/**
+ * 本实例的抽屉面板元素。
+ * el-drawer 的 class 直接落在面板自身（`div.el-drawer.msg-notification-drawer`），
+ * 组件实例的 $el 拿到的是外层遮罩（宽度 = 视口），不能拿来判超宽。
+ */
+function drawerPanel(): HTMLElement | null {
+  return (
+    [...document.querySelectorAll<HTMLElement>('.el-drawer.msg-notification-drawer')].find(
+      (n) => n.getBoundingClientRect().width > 0,
+    ) ?? null
+  )
+}
+
+function measureWide() {
+  const el = drawerPanel()
+  isWide.value = !!el && el.getBoundingClientRect().width > window.innerWidth / 2
+}
+
+onMounted(() => window.addEventListener('resize', measureWide))
+onUnmounted(() => window.removeEventListener('resize', measureWide))
+
+/**
+ * 打开 / 切换视图 / 窗口变化后都要重量一次（宽度随视图在 400 与 720 之间跳）。
+ * el-drawer 的宽度要等一帧才落到 DOM 上，单次 nextTick 量到的可能是旧宽度，
+ * 所以 nextTick + 下一帧 + 过渡结束后各量一次，取最终值。
+ */
+function scheduleMeasure() {
+  nextTick(measureWide)
+  requestAnimationFrame(measureWide)
+  setTimeout(measureWide, 320)
+}
+
+watch([visible, view], scheduleMeasure)
 
 /** 分类的图标与文案（口径集中在 types/notification.ts） */
 function categoryMeta(item: NotificationItem) {
@@ -433,6 +510,36 @@ watch(
   color: var(--accent-primary);
 }
 .msg-drawer-more:hover { text-decoration: underline; }
+
+/* ===== 右上角关闭按钮（仅抽屉实测宽度超过窗口一半时出现） ===== */
+.msg-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .15s, color .15s;
+}
+.msg-drawer-close:hover {
+  background: var(--accent-primary10);
+  color: var(--accent-primary);
+}
+.msg-drawer-close:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+.msg-drawer-close-icon {
+  width: 16px;
+  height: 16px;
+}
 
 /* ===== 主体 =====
    抽屉本身不滚动：头部固定，垂直滚动只发生在列表区（.msg-list） */

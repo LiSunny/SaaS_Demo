@@ -254,6 +254,9 @@ export const WATER_ALARM_DETAILS: Record<string, AlarmDetail> = {
  *
  * 两张卡各自的警情表都从这里取；表里没有的警情退化成"按列表行生成"的详情，
  * 保证任何一条警情点得开弹窗，不会出现"点了没反应"。
+ *
+ * 退化详情优先用列表行自带的设备侧信息（fire-mock.ts 的 ALARM_ROWS 已经带上
+ * 设备 / 位置 / 管理单元 / 编码 / 告警值 / 联系人 / 运行状态），缺的才写占位。
  */
 export function detailOf(row: {
   key: string
@@ -261,19 +264,26 @@ export function detailOf(row: {
   title: string
   time: string
   location: string
+  device?: string
+  position?: string
+  unit?: string
+  code?: string
+  value?: string
+  contact?: string
+  deviceStatus?: string
 }): AlarmDetail {
   const known = ALARM_DETAILS[row.key] ?? WATER_ALARM_DETAILS[row.key]
   if (known) return known
   const time = row.time.length > 16 ? row.time : `${row.time}:00`
   return buildDetail(row.key, {
     content: row.badge,
-    device: row.title,
-    position: row.location,
-    unit: '林业大学雄安校区',
-    code: '-',
-    value: '-',
-    contact: '暂无联系人',
-    deviceStatus: `${row.badge}（${row.title}）`,
+    device: row.device ?? row.title,
+    position: row.position ?? row.location,
+    unit: row.unit ?? '林业大学雄安校区',
+    code: row.code ?? '-',
+    value: row.value ?? '-',
+    contact: row.contact ?? '暂无联系人',
+    deviceStatus: row.deviceStatus ?? `${row.badge}（${row.title}）`,
     timeline: [{ time, type: row.badge }],
   })
 }

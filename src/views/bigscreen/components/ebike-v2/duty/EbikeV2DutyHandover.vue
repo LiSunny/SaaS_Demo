@@ -6,8 +6,14 @@
         <!-- ===== 标题栏 ===== -->
         <header class="handover__bar">
           <span class="handover__title">交接班</span>
-          <button type="button" class="handover__close" aria-label="关闭" @click="emit('close')">
-            ✕
+          <button
+            type="button"
+            class="handover__close"
+            title="关闭"
+            aria-label="关闭"
+            @click="emit('close')"
+          >
+            <img :src="closeIcon" alt="" />
           </button>
         </header>
 
@@ -66,6 +72,8 @@
  */
 import { onMounted, onUnmounted } from 'vue'
 import { formatTime, type DutyEvent } from './duty-data'
+// 关闭图标：复用本模块已有的线性 ✕（与隐患列表浮层、警情弹窗同一枚），不新画 SVG
+import closeIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-dialog-close.svg'
 
 const props = defineProps<{
   /** 待处置（未核实）事项 */
@@ -153,6 +161,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border: 1px solid rgba(120, 190, 255, 0.24);
   border-radius: vw(3);
   background: rgba(0, 68, 130, 0.45);
@@ -161,9 +170,18 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   line-height: 1;
   cursor: pointer;
 
+  img {
+    width: min(vw(14), vh(14));
+    height: min(vw(14), vh(14));
+    object-fit: contain;
+    opacity: 0.85;
+  }
+
   &:hover {
     background: rgba(0, 92, 168, 0.7);
   }
+
+  &:hover img { opacity: 1; }
 }
 
 /* ===== 班次信息 ===== */

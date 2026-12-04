@@ -1,10 +1,23 @@
 <template>
   <EbikeV2Card title="实时警情监控">
     <div class="alp">
-      <!-- ===== KPI：2 行 × 2 列（设计稿 #102:10164） ===== -->
+      <!-- ===== KPI：2 行 × 2 列（设计稿 #102:10164） =====
+           整块可点：点某个计数进二级列表浮层并按该档位预筛（设计稿审核 C3
+           遗留的「更多 › 去向」在这里落地）。ⓘ 仍是独立按钮，只出说明气泡，
+           不触发跳转（@click.stop / @keyup.stop）。 -->
       <div class="alp__kpis">
         <div v-for="(row, i) in kpiRows" :key="i" class="alp__kpi-row">
-          <div v-for="c in row" :key="c.key" class="alp__kpi">
+          <div
+            v-for="c in row"
+            :key="c.key"
+            class="alp__kpi"
+            role="button"
+            tabindex="0"
+            :aria-label="`查看${c.label}警情列表`"
+            @click="emit('openKpi', c)"
+            @keyup.enter="emit('openKpi', c)"
+            @keyup.space="emit('openKpi', c)"
+          >
             <div class="alp__kpi-line">
               <img class="alp__kpi-icon" :src="KPI_ICONS[c.icon]" alt="" />
               <div class="alp__kpi-text">
@@ -14,6 +27,8 @@
                     type="button"
                     class="alp__kpi-info"
                     :aria-label="`${c.label}说明：${c.tipDesc}`"
+                    @click.stop
+                    @keyup.stop
                     @mouseenter="showTip(c, $event)"
                     @mouseleave="hideTip"
                     @focus="showTip(c, $event)"
@@ -39,7 +54,7 @@
       <!-- ===== 分区标题 + 更多入口（设计稿 #80:4894） ===== -->
       <div class="alp__section">
         <span class="alp__section-title">实时警情</span>
-        <span class="alp__more">更多 ›</span>
+        <button type="button" class="alp__more" @click="emit('openMore')">更多 ›</button>
       </div>
 
       <!-- ===== 警情列表（设计稿 #80:4899）：图标 + 事件名/地点 + 右侧时间 =====
@@ -129,13 +144,21 @@ import iconInfo from '@/assets/bigscreen/ebike-v2/fire/alarm/icon-info.svg'
 import tipBg from '@/assets/bigscreen/ebike-v2/fire/alarm/tip-bg.svg'
 
 /**
- * 点击警情 → 由总览页弹出警情弹窗（设计稿 200:1296）
+ * 卡片上的三个出口
  *
- * 弹窗本体在总览页（EbikeMonitorV2）持有，弹窗内容按警情 key 从
- * alarm-dialog-data.ts 的 ALARM_DETAILS 取。
+ *   点警情行        → 警情弹窗（设计稿 200:1296），由总览页弹出
+ *   点「更多 ›」    → 警情全量列表浮层（不带预筛）
+ *   点某个 KPI 计数 → 同一个浮层，按该档位预筛
+ *
+ * 列表浮层与警情弹窗的渲染都在总览页（EbikeMonitorV2）：浮层内容配置在
+ * `alarm/alarm-dialog.ts`，弹窗内容按警情 key 从 `alarm-dialog-data.ts` 取。
  */
 const emit = defineEmits<{
   alarmClick: [row: AlarmRow]
+  /** 打开警情全量列表浮层（不带预筛） */
+  openMore: []
+  /** 打开警情全量列表浮层，并按该 KPI 的档位预筛 */
+  openKpi: [kpi: AlarmKpi]
 }>()
 
 /**
@@ -215,7 +238,9 @@ function hideTip() {
   gap: vw(10);
 }
 
-/* 单个 KPI：内距 4px 12px、圆角 10（设计稿无底色，只作排版） */
+/* 单个 KPI：内距 4px 12px、圆角 10（设计稿无底色，只作排版）
+   整块是二级列表的入口：可点、可聚焦，hover / focus 才给底色与描边，
+   平时与设计稿一致（无底色）。 */
 .alp__kpi {
   flex: 1 1 0;
   min-width: 0;
@@ -225,6 +250,17 @@ function hideTip() {
   gap: vh(8);
   padding: vh(4) vw(12);
   border-radius: vw(10);
+  cursor: pointer;
+  transition: background 0.18s;
+}
+
+.alp__kpi:hover {
+  background: rgba(0, 84, 160, 0.18);
+}
+
+.alp__kpi:focus-visible {
+  outline: 1px solid rgba(96, 200, 255, 0.6);
+  outline-offset: -1px;
 }
 
 .alp__kpi-line {
@@ -365,14 +401,29 @@ function hideTip() {
   }
 }
 
-/* 「更多 ›」：设计稿 #222:827 —— PingFang SC 13px / #92DBFF */
+/* 「更多 ›」：设计稿 #222:827 —— PingFang SC 13px / #92DBFF
+   现在是入口按钮：外观与原来的纯文字一致（去掉按钮默认的边框 / 底色 / 内距），
+   只多出可点与可聚焦。 */
 .alp__more {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-family: 'PingFang SC', 'Alibaba PuHuiTi', sans-serif;
   font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
   line-height: vh(16.8);
   color: #92dbff;
   white-space: nowrap;
-  flex-shrink: 0;
+  cursor: pointer;
+
+  &:hover {
+    color: #c8ecff;
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba(96, 200, 255, 0.6);
+    outline-offset: 2px;
+  }
 }
 
 /* ===== 警情列表（设计稿 #80:4899）：内距 6px、圆角 6px、无底色 ===== */

@@ -2,6 +2,7 @@
   <Transition name="ht-slide">
     <div v-if="modelValue" class="ht__mask" @click.self="close">
       <section
+        ref="drawerEl"
         class="ht"
         :class="`is-${variant}`"
         role="dialog"
@@ -10,12 +11,24 @@
         @click.stop
       >
         <!-- ===== 标题栏（设计稿 #241:2300：高 56、底 rgba(0,44,94,.9)） =====
-             不放关闭 ✕：抽屉靠 Esc 与点遮罩关闭（与隐患详情抽屉同一套口径）。 -->
+             关闭 ✕ 只在**超宽抽屉**（渲染宽度 > 窗口一半）时出现：这么宽的抽屉
+             盖住大半个屏，遮罩只剩窄窄一条，点外面关闭不好找，Esc 也不是每个
+             值守员都会用。窄抽屉仍靠 Esc 与点遮罩（与隐患详情抽屉同一套口径）。 -->
         <header class="ht__head">
           <div class="ht__head-lead">
             <img class="ht__head-icon" :src="titleIcon" alt="" />
             <h3 class="ht__title">{{ title }}</h3>
           </div>
+          <button
+            v-if="isWide"
+            type="button"
+            class="ht__close"
+            title="关闭"
+            aria-label="关闭"
+            @click="close"
+          >
+            <img :src="closeIcon" alt="" />
+          </button>
         </header>
 
         <div class="ht__body">
@@ -266,7 +279,8 @@
  *   外壳    2026-12-04 按批注由居中弹窗改为右侧全高抽屉：1339 宽、底 #001E4A、
  *           左描边 rgba(120,190,255,.22)、左向投影，无圆角（与隐患详情抽屉同款）
  *   标题栏  #241:2300：高 56、底 rgba(0,44,94,.9)；22×22 线性图标 + 16px 粗标题；
- *           不放关闭 ✕ —— 靠 Esc 与点遮罩关闭
+ *           关闭 ✕ 只在**超宽**（渲染宽度 > 窗口一半）时出现在右上角 ——
+ *           窄抽屉仍靠 Esc 与点遮罩关闭（与隐患详情抽屉同一套口径）
  *   统计卡  #241:2671 / #241:2721：两张并排，高 110、底 #002C5E、描边 #004671、
  *           圆角 10；48×48 图标 + 名称 + 24px 数值 + 单位；
  *           右侧 84px 环形图（环宽 17.64）+ 两行图例（色块 8×8 + 名称 + 数量/占比）
@@ -288,6 +302,7 @@
  */
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FireDonut from '../fire/FireDonut.vue'
+import { useAlarmPopup } from '../../common/alarm-popup'
 import type {
   HazardDialogCard,
   HazardDialogCardSegment,
@@ -295,13 +310,14 @@ import type {
   HazardDialogFilter,
   HazardDialogVariant,
 } from './hazard-dialog'
-import titleIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-dialog-title.svg'
+import defaultTitleIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-dialog-title.svg'
 import attentionIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-attention.svg'
 import searchIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-search.svg'
 import chevronIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-chevron.svg'
 import exportIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-export.svg'
 import rowActionIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-row-action.svg'
 import calendarIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-calendar.svg'
+import closeIcon from '@/assets/bigscreen/ebike-v2/hazard/hazard-dialog-close.svg'
 
 const props = withDefaults(
   defineProps<{
@@ -331,8 +347,23 @@ const props = withDefaults(
     searchFields: string[]
     /** 搜索框占位文案 */
     searchPlaceholder?: string
+    /**
+     * 标题栏图标（22×22）。
+     *
+     * 不传就用隐患那份原图。实时警情浮层传警灯图标（`alarm/alarm-dialog.ts`）——
+     * 标题图标原先写死成隐患的，别的模块复用时语义不对。
+     */
+    titleIcon?: string
+    /**
+     * 打开时要预置的筛选值（维度 key → 选项文案）。
+     *
+     * 实时警情浮层从一级卡的 4 个 KPI 卡进来时按警情类型预筛
+     * （点火警就看火警那几行）。只在打开那一刻应用一次，之后用户自己改筛选
+     * 不受它影响；不传就是全部。
+     */
+    initialFilters?: Record<string, string>
   }>(),
-  { variant: 'hazard', searchPlaceholder: '搜索' },
+  { variant: 'hazard', searchPlaceholder: '搜索', titleIcon: defaultTitleIcon },
 )
 
 const emit = defineEmits<{
@@ -378,6 +409,9 @@ const FLEX_MIN_WIDTH = 172
  * 而 172 按比例缩到 114.7 —— 差 1px 就会被省略号吃掉。
  */
 const FLEX_MIN_PX = 120
+
+/** 全局警情弹窗是否开着 —— 开着时 Esc 让给它（见 onKeydown） */
+const { visible: alarmPopupVisible } = useAlarmPopup()
 
 function close() {
   emit('update:modelValue', false)
@@ -695,10 +729,26 @@ function measureTable() {
   canScrollX.value = !!el && el.scrollWidth > el.clientWidth + 1
 }
 
+/**
+ * 抽屉是否超宽：渲染宽度 > 窗口宽度的一半
+ *
+ * 用**实测**而不是判断 `vw(1339)` 这类设计值 —— 抽屉有 `max-width: 100vw`、
+ * 字号还有 10px 下限，实际渲染宽度未必等于设计值；规则说的是"超过窗口一半"，
+ * 那就按窗口量。超宽时右上角给关闭按钮（见模板标题栏）。
+ */
+const drawerEl = ref<HTMLElement | null>(null)
+const isWide = ref(false)
+
+function measureWide() {
+  const el = drawerEl.value
+  isWide.value = !!el && el.getBoundingClientRect().width > window.innerWidth / 2
+}
+
 /** 打开 / 换列 / 换页后重新量一次，并盯住容器尺寸变化 */
 function watchTable() {
   nextTick(() => {
     measureTable()
+    measureWide()
     if (tableEl.value && tableObserver) tableObserver.observe(tableEl.value)
   })
 }
@@ -714,17 +764,30 @@ function onDocClick(e: MouseEvent) {
   if (!t.closest('.ht__filter-wrap')) openFilter.value = ''
 }
 
-/** Esc 关闭浮层 */
+/**
+ * Esc 关闭浮层
+ *
+ * 上层还有警情弹窗时不响应：那个弹窗由全局宿主（StandaloneLayout 里的
+ * BigscreenAlarmHost）渲染，与本浮层同为 z-index 10040、DOM 靠后所以盖在
+ * 上面，Esc 只该关最上面那层。
+ *
+ * 两者的监听位置不同 —— 本浮层挂在 `document`、警情弹窗挂在 `window`，
+ * 冒泡顺序是 document 先于 window；本浮层若在这里 `stopPropagation()`，
+ * 事件就到不了弹窗的 window 监听器，弹窗永远关不掉。所以有上层弹窗时
+ * 直接 return，既不关自己也不拦事件。
+ */
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue) {
-    e.stopPropagation()
-    close()
-  }
+  if (e.key !== 'Escape' || !props.modelValue) return
+  if (alarmPopupVisible.value) return
+  e.stopPropagation()
+  close()
 }
 
 // 切换显示时重置分页与筛选：上次留下的筛选词会让下次打开"莫名其妙少了几条"。
 // 每页条数也一并回到 10 —— 两个列表共用一个实例，隐患表改成 20 条后
 // 再开任务表会带着 20 条过去，看着像串了数据。
+// `initialFilters` 在重置之后落一次（KPI 卡点进来按警情类型预筛），只认
+// 当前筛选项里真实存在的维度和选项，传来一个不存在的值不会把表筛空。
 watch(
   () => props.modelValue,
   (v) => {
@@ -732,7 +795,12 @@ watch(
     page.value = 1
     pageSize.value = PAGE_SIZES[0]
     keyword.value = ''
-    filterValues.value = {}
+    const preset: Record<string, string> = {}
+    for (const f of props.filters) {
+      const picked = props.initialFilters?.[f.key]
+      if (picked && f.options.includes(picked)) preset[f.key] = picked
+    }
+    filterValues.value = preset
     openFilter.value = ''
     appliedRange.value = dataRange()
     draftRange.value = appliedRange.value ? [...appliedRange.value] : null
@@ -754,6 +822,8 @@ watch([pageRows, () => props.columns], () => {
 onMounted(() => {
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
+  // 抽屉宽度跟着视口走（vw），窗口变了要重新量「是否超宽」
+  window.addEventListener('resize', measureWide)
   if (typeof ResizeObserver !== 'undefined') {
     tableObserver = new ResizeObserver(() => measureTable())
   }
@@ -762,6 +832,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', measureWide)
   if (toastTimer) clearTimeout(toastTimer)
   tableObserver?.disconnect()
   tableObserver = null
@@ -858,6 +929,41 @@ onBeforeUnmount(() => {
   line-height: 1.2;
   color: #cfe4ff;
   white-space: nowrap;
+}
+
+/**
+ * 关闭按钮（右上角，仅超宽抽屉出现）
+ *
+ * 形制与警情弹窗的 `.ad__close` 同一套：24×24 图标按钮、无边框无底色、
+ * 常态 0.85 不透明度，hover 提亮并微放大。图标用本模块已有的
+ * `hazard-dialog-close.svg`（24×24 线性白 ✕，与 `common/alarm-close.svg` 同形）。
+ */
+.ht__close {
+  flex-shrink: 0;
+  width: min(vw(24), vh(24));
+  height: min(vw(24), vh(24));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.18s, transform 0.18s;
+
+  img {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  &:hover {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+
+  &:focus-visible {
+    outline: 1px solid rgba(96, 200, 255, 0.6);
+    outline-offset: 2px;
+  }
 }
 
 /* ===== 主体：设计稿 #241:3311（内距 16） ===== */
