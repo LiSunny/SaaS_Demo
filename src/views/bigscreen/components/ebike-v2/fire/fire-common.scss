@@ -105,17 +105,16 @@ $fire-level-general: #92dbff;
 // 进度条只画"正常占比"这一段，色块偏亮会盖过同区域的数值，故取中间调。
 $fire-neutral: #2461a7;
 
-// ===== 状态分布环配色 =====
-// 三个异常若同用一个红，环上会连成一段、看不出分界；
-// 用同族红的明度阶梯，既满足"异常统一红色"，又保留火警 / 预警 / 故障三段的区分。
-//
-// "正常"段不用中性亮色：它占 96.9% 的环面积，是整个卡片最大的一块色，
-// 用 #7fa6d6 会把该区底色调亮、把弱文字（阈值、图例）压到 4.5:1 以下。
-// 改用与卡片底同族的深蓝，正常段只作底衬，三段红才成为画面的信息主体。
-$fire-dist-normal: #2b5f9e;
-$fire-dist-alarm: #ffb3b3;
-$fire-dist-warn: #cc5252;
-$fire-dist-fault: #ff8080;
+// ===== 设备状态三态色（设计稿 80:4933 新稿，2026-12-04）=====
+// 「设备状态监控」卡按最新设计稿取色：正常蓝 / 故障橙 / 离线灰。
+// 与上面第 1 条「异常统一一个红」不同 —— 那条是 2026-11-02 的旧口径，
+// 用户 2026-12-04 明确要求本卡照设计稿（故障 #FFA600、离线 #676767）。
+// 只作用于本卡的状态环、图例色块与系统进度条，不扩散到其它卡片。
+$fire-state-normal: #5f96d4;
+$fire-state-fault: #ffa600;
+$fire-state-offline: #676767;
+// 系统进度条的轨道底色（设计稿 #80:5011）
+$fire-bar-track: #4b667e;
 
 // ===== 分隔线 / 底纹 =====
 $fire-line: rgba(120, 190, 255, 0.16);
@@ -166,10 +165,10 @@ $fire-min-size: 10;
   --fire-anomaly-soft: #{$fire-anomaly-soft};
   --fire-level-general: #{$fire-level-general};
   --fire-neutral: #{$fire-neutral};
-  --fire-dist-normal: #{$fire-dist-normal};
-  --fire-dist-alarm: #{$fire-dist-alarm};
-  --fire-dist-warn: #{$fire-dist-warn};
-  --fire-dist-fault: #{$fire-dist-fault};
+  --fire-state-normal: #{$fire-state-normal};
+  --fire-state-fault: #{$fire-state-fault};
+  --fire-state-offline: #{$fire-state-offline};
+  --fire-bar-track: #{$fire-bar-track};
 }
 
 // 小标题（指标名）—— L2 标签级

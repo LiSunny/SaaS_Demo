@@ -25,19 +25,20 @@ export type Tone = 'normal' | 'abnormal' | 'idle'
 export const RATE_TARGET = 97
 
 /**
- * 状态分布环的配色：正常走中性色，三类异常用同族红的明度阶梯。
+ * 设备状态三态的配色（设计稿 80:4933 · 环 #226:1314 · 图例 #80:4975，2026-12-04 新稿）
  *
- * 三个异常若同用一个红，环上会连成一段、看不出分界；用明度阶梯既满足
- * "异常统一红色"，又保留火警 / 预警 / 故障三段的区分（配合图例文字）。
+ * 新稿把状态分布从「正常 / 火警 / 预警 / 故障」四态收敛成三态，并给每一态
+ * 指定了颜色：正常蓝 #5F96D4、故障橙 #FFA600、离线灰 #676767。
  *
- * 色值与状态是一一对应的，改口径时色值跟着走，不要单独调色。
+ * 这与本文件顶部「异常统一一个红」的规则不同 —— 那条是 2026-11-02 定的旧口径，
+ * 本卡按最新设计稿执行（用户 2026-12-04 明确要求照设计稿取色）。
+ * 色值与状态一一对应，改口径时色值跟着走，不要单独调色。
  */
-export const DIST_COLOR: Record<'normal' | 'alarm' | 'warn' | 'fault', string> = {
-  normal: 'var(--fire-dist-normal)',
-  alarm: 'var(--fire-dist-alarm)',
-  warn: 'var(--fire-dist-warn)',
-  fault: 'var(--fire-dist-fault)',
-}
+export const STATE_COLOR = {
+  normal: 'var(--fire-state-normal)',
+  fault: 'var(--fire-state-fault)',
+  offline: 'var(--fire-state-offline)',
+} as const
 
 /**
  * 数据色（文字级）。
@@ -130,15 +131,18 @@ export const SYSTEM_ROWS: SystemRow[] = [
   { key: 'elec', name: '电气火灾监控', icon: 'elec', total: 0, normal: 0, alarm: 0, fault: 0, offline: 0, rate: 0, pending: true },
 ]
 
-// 可用率与正常台数由台数与故障/离线数算出，不手写百分比
+// 完好率与正常台数由台数与故障/离线数算出，不手写百分比。
+// 两者必须同一口径（设计稿 #226:1328 说明气泡：故障、离线设备均不计入正常）——
+// 进度条画的是 normal/total，右侧百分比是 rate，口径不一致时条会比数字短一截。
+// 触发火警信号的设备（alarm）不属于故障/离线，按设计稿口径仍计入正常。
 SYSTEM_ROWS.forEach((r) => {
   r.rate = r.total > 0 ? ((r.total - r.fault - r.offline) / r.total) * 100 : 0
-  r.normal = r.total - r.alarm - r.fault - r.offline
+  r.normal = Math.max(0, r.total - r.fault - r.offline)
 })
 
-/** 状态分布口径：正常 / 火警 / 预警 / 故障 */
+/** 状态分布口径：正常 / 故障 / 离线（设计稿 80:4933 新稿的三态） */
 export interface DistItem {
-  key: string
+  key: 'normal' | 'fault' | 'offline'
   label: string
   count: number
   /** 占比 0~1 */
@@ -147,31 +151,22 @@ export interface DistItem {
 }
 
 /**
- * 状态分布：环形图与堆叠条共用
+ * 状态分布：环形图与图例共用
  *
- * 图例的文案与排列按设计稿 80:4975 / 80:4986：正常 | 火警 / 预警 | 故障。
+ * 口径与完好率一致（设计稿 #226:1328 说明弹窗文案）：
+ *   正常 = 设备总数 − 故障 − 离线；故障、离线设备均不计入正常。
+ * 因此三项占比之和恒等于 100%，环上不会出现「加起来不是 100%」的缺口。
  *
- * 项目内部三类异常计数到设计稿四态的对应：
- *   火警 ← alarm   设备触发火警信号
- *   预警 ← offline 通讯中断 / 离线 —— 信号缺失，尚未定性为设备故障，需现场核查
- *   故障 ← fault   设备自身故障信号
- *
- * 参数按设计稿的展示顺序给（正常 / 火警 / 预警 / 故障），
- * 预警位传的是 offline 计数。
+ * 排列顺序按设计稿 #226:1314：从 12 点方向顺时针依次是 故障 → 离线 → 正常
+ * （两个小段挨在一起，剩下的一整圈是正常）。
  */
-export function distributionOf(
-  total: number,
-  normal: number,
-  alarm: number,
-  offline: number,
-  fault: number,
-): DistItem[] {
+export function stateDistributionOf(total: number, fault: number, offline: number): DistItem[] {
   const t = total || 1
+  const normal = Math.max(0, total - fault - offline)
   return [
-    { key: 'normal', label: '正常', count: normal, ratio: normal / t, color: DIST_COLOR.normal },
-    { key: 'alarm', label: '火警', count: alarm, ratio: alarm / t, color: DIST_COLOR.alarm },
-    { key: 'warn', label: '预警', count: offline, ratio: offline / t, color: DIST_COLOR.warn },
-    { key: 'fault', label: '故障', count: fault, ratio: fault / t, color: DIST_COLOR.fault },
+    { key: 'fault', label: '故障', count: fault, ratio: fault / t, color: STATE_COLOR.fault },
+    { key: 'offline', label: '离线', count: offline, ratio: offline / t, color: STATE_COLOR.offline },
+    { key: 'normal', label: '正常', count: normal, ratio: normal / t, color: STATE_COLOR.normal },
   ]
 }
 
@@ -196,17 +191,22 @@ export const DEVICE_OVERALL = {
   warning: TOTAL_ALARM + TOTAL_FAULT,
   available: TOTAL_DEVICES - TOTAL_FAULT - TOTAL_OFFLINE,
   rate: TOTAL_AVAILABLE,
-  normal: TOTAL_DEVICES - TOTAL_ALARM - TOTAL_FAULT - TOTAL_OFFLINE,
+  /** 与 available 同口径（设计稿 #226:1328）：故障、离线不计入正常 */
+  normal: TOTAL_DEVICES - TOTAL_FAULT - TOTAL_OFFLINE,
   alarm: TOTAL_ALARM,
 }
 
-/** 总体状态分布（环形图 + 图例共用） */
-export const OVERALL_DIST = distributionOf(
-  TOTAL_DEVICES,
-  TOTAL_DEVICES - TOTAL_ALARM - TOTAL_FAULT - TOTAL_OFFLINE,
-  TOTAL_ALARM,
-  TOTAL_OFFLINE,
-  TOTAL_FAULT,
+/** 总体状态分布（环形图用）：故障 → 离线 → 正常，三项之和恒为 100% */
+export const OVERALL_DIST = stateDistributionOf(TOTAL_DEVICES, TOTAL_FAULT, TOTAL_OFFLINE)
+
+/**
+ * 图例（设计稿 #80:4975）：一行两项，左「离线」右「故障」，不列「正常」。
+ *
+ * 正常占比就是顶部那个大数字（完好率），再在图例里重复一遍没有信息增量；
+ * 图例只回答「那 2.3% 去哪了」。
+ */
+export const OVERALL_LEGEND: DistItem[] = (['offline', 'fault'] as const).map(
+  (k) => OVERALL_DIST.find((d) => d.key === k)!,
 )
 
 // ============================================================
@@ -225,33 +225,59 @@ export interface AlarmKpi {
    *   - 屏蔽非零即异常 —— 有点位被屏蔽就不再上报，属于要处置的事
    */
   tone: Tone
-  /** 图标素材（对应 `src/assets/bigscreen/ebike-v2/fire/kpi-*.png`，设计稿原图） */
-  icon: string
-  /** ⓘ 说明角标的文案 */
+  /** 图标素材 key（对应 `assets/bigscreen/ebike-v2/fire/alarm/kpi-*.svg`，设计稿原图） */
+  icon: 'fire' | 'warn' | 'fault' | 'shield'
+  /** ⓘ 说明气泡的标题（设计稿 226:1273 第一行，如「待处置火警」） */
+  tipTitle: string
+  /** ⓘ 说明气泡的正文（设计稿 226:1273 第二行） */
+  tipDesc: string
+  /**
+   * 旧版 ⓘ 的原生 title 文案（`<title>{{ c.hint }}</title>`）。
+   *
+   * 新版卡片已改用 tipTitle / tipDesc 气泡，这个字段只为兼容尚未改造的
+   * 「实时警情监控」卡而保留 —— 删掉它会让那一版卡片类型检查不过。
+   * 两版卡片都改造完成后可一并删除。
+   */
   hint: string
 }
 
 /**
  * 主机信号四类计数（火灾报警系统档案未建，取演示值）。
  *
- * 版式按设计稿 80:4826：2×2，图标框 + 名称ⓘ + 28px 数值 + 单位「件」。
+ * 版式按设计稿 80:4812：2×2，46×46 图标 + 名称ⓘ + 28px 数值 + 单位「件」。
+ * 四类与排列顺序照设计稿：火警 / 预警（上排）、故障 / 屏蔽（下排）。
+ *
+ * 「预警」承接原先的「通讯异常」计数 —— 通讯中断 / 离线这类信号缺失
+ * 尚未定性为设备故障，归到预警档位。
  *
  * 色调按计数推导，不逐条手写：计数为 0 = 这一项现在没问题（正常的 0），
- * 计数大于 0 = 有火警 / 有故障 / 有屏蔽 / 有通讯中断，属异常。
+ * 计数大于 0 = 有火警 / 有预警 / 有故障 / 有屏蔽，属异常。
  * 设计稿的占位值正好符合这条规则（火警 12、屏蔽 12 是红；
- * 故障 0、通讯异常 0 是蓝），换成真实计数后配色自动跟对。
+ * 预警 0、故障 0 是蓝），换成真实计数后配色自动跟对。
  */
-export const ALARM_COUNTS: AlarmKpi[] = [
-  { key: 'fire', label: '火警', count: 0, icon: 'fire', hint: '当前处于火警状态的报警点位数量' },
-  { key: 'fault', label: '故障', count: 3, icon: 'fault', hint: '当前处于故障状态的报警点位数量' },
-  { key: 'shield', label: '屏蔽', count: 1, icon: 'shield', hint: '被临时屏蔽、不再上报的报警点位数量' },
-  { key: 'comm', label: '通讯异常', count: 2, icon: 'comm', hint: '通讯中断、无法上报状态的设备数量' },
-].map((c) => ({ ...c, tone: (c.count > 0 ? 'abnormal' : 'normal') as Tone }))
+export const ALARM_COUNTS: AlarmKpi[] = (
+  [
+    { key: 'fire', label: '火警', count: 0, icon: 'fire', tipTitle: '待处置火警', tipDesc: '累计尚未处理的火警事件数', hint: '当前处于火警状态的报警点位数量' },
+    { key: 'warn', label: '预警', count: 2, icon: 'warn', tipTitle: '待处置预警', tipDesc: '累计尚未处理的预警事件数', hint: '当前处于预警状态的报警点位数量' },
+    { key: 'fault', label: '故障', count: 3, icon: 'fault', tipTitle: '待处置故障', tipDesc: '累计尚未处理的故障事件数', hint: '当前处于故障状态的报警点位数量' },
+    { key: 'shield', label: '屏蔽', count: 1, icon: 'shield', tipTitle: '当前屏蔽', tipDesc: '累计被屏蔽、不再上报的点位事件数', hint: '被临时屏蔽、不再上报的报警点位数量' },
+  ] satisfies Omit<AlarmKpi, 'tone'>[]
+).map((c) => ({ ...c, tone: (c.count > 0 ? 'abnormal' : 'normal') as Tone }))
+
+/** 警情档位：决定列表图标（设计稿 80:4899 每条左侧 24×24 图标） */
+export type AlarmIcon = 'fire' | 'warn' | 'fault' | 'shield'
 
 export interface AlarmRow {
   key: string
-  /** 胶囊角标：故障 / 预警 */
+  /**
+   * 警情档位文案（故障 / 预警）。
+   *
+   * 「实时警情监控」卡按设计稿 80:4899 改用图标表达档位，不再渲染角标；
+   * 该字段仍被警情弹窗（alarm-dialog-data.ts 的 detailOf）使用，不要删。
+   */
   badge: string
+  /** 列表左侧图标：与档位一一对应（设计稿原图 24×24） */
+  icon: AlarmIcon
   /** 事件标题 */
   title: string
   /** 完整时间戳 */
@@ -261,18 +287,17 @@ export interface AlarmRow {
 }
 
 /**
- * 最近警情（设计稿 80:4899 列表容器，2 行式：角标+标题+时间 / 位置）
+ * 最近警情（设计稿 80:4899 列表容器：图标 + 事件名/地点两行 + 右侧时间）
  *
- * 角标只有"故障 / 预警"两类。设计稿把故障标橙、预警标红，
- * 与本页"异常统一一个红"的色彩规则冲突 —— 角标文案已经区分了档位，
- * 颜色不再承担区分职责，故统一用异常红。
+ * 图标按档位取设计稿原图：故障 → 问号（#FFA600）、火警 → 火（#FF8080）、
+ * 预警 → 警灯（#FF8080）、屏蔽 → 眼睛（#92DBFF）。
  */
 export const ALARM_ROWS: AlarmRow[] = [
-  { key: 'a1', badge: '预警', title: '燃气预警', time: '2026-11-02 15:41', location: '2 号楼 燃气报警器' },
-  { key: 'a2', badge: '故障', title: '欠压故障', time: '2026-11-02 15:12', location: '3 号楼 2 单元 5 层' },
-  { key: 'a3', badge: '故障', title: '通讯中断', time: '2026-11-02 14:55', location: '1 号楼 消火栓' },
-  { key: 'a4', badge: '预警', title: '烟感误报', time: '2026-11-02 14:31', location: '第一食堂 电缆温度' },
-  { key: 'a5', badge: '预警', title: '疏散通道占用', time: '2026-11-02 13:58', location: '校医院 疏散通道' },
+  { key: 'a1', badge: '预警', icon: 'warn', title: '燃气预警', time: '2026-11-02 15:41', location: '2 号楼 燃气报警器' },
+  { key: 'a2', badge: '故障', icon: 'fault', title: '欠压故障', time: '2026-11-02 15:12', location: '3 号楼 2 单元 5 层' },
+  { key: 'a3', badge: '故障', icon: 'fault', title: '通讯中断', time: '2026-11-02 14:55', location: '1 号楼 消火栓' },
+  { key: 'a4', badge: '预警', icon: 'warn', title: '烟感误报', time: '2026-11-02 14:31', location: '第一食堂 电缆温度' },
+  { key: 'a5', badge: '预警', icon: 'warn', title: '疏散通道占用', time: '2026-11-02 13:58', location: '校医院 疏散通道' },
 ]
 
 /**
@@ -293,11 +318,11 @@ export const ALARM_ROWS: AlarmRow[] = [
  * 档位由文案承担）。
  */
 export const WATER_ALARM_ROWS: AlarmRow[] = [
-  { key: 'w1', badge: '预警', title: '管网压力偏低', time: '2026-11-02 15:41', location: '3 号楼 2 单元 立管' },
-  { key: 'w2', badge: '故障', title: '阀门状态异常', time: '2026-11-02 15:12', location: '1 号楼 消火栓环网阀门' },
-  { key: 'w3', badge: '预警', title: '消防水箱液位低', time: '2026-11-02 14:55', location: '消防水箱 液位探测器' },
-  { key: 'w4', badge: '故障', title: '消防主泵故障', time: '2026-11-02 14:31', location: '泵房 1# 消防主泵' },
-  { key: 'w5', badge: '预警', title: '末端试水装置启动', time: '2026-11-02 13:58', location: '2 号楼 末端试水装置' },
+  { key: 'w1', badge: '预警', icon: 'warn', title: '管网压力偏低', time: '2026-11-02 15:41', location: '3 号楼 2 单元 立管' },
+  { key: 'w2', badge: '故障', icon: 'fault', title: '阀门状态异常', time: '2026-11-02 15:12', location: '1 号楼 消火栓环网阀门' },
+  { key: 'w3', badge: '预警', icon: 'warn', title: '消防水箱液位低', time: '2026-11-02 14:55', location: '消防水箱 液位探测器' },
+  { key: 'w4', badge: '故障', icon: 'fault', title: '消防主泵故障', time: '2026-11-02 14:31', location: '泵房 1# 消防主泵' },
+  { key: 'w5', badge: '预警', icon: 'warn', title: '末端试水装置启动', time: '2026-11-02 13:58', location: '2 号楼 末端试水装置' },
 ]
 
 // ============================================================
