@@ -70,8 +70,14 @@
         </div>
 
         <!-- ===== 表格 ===== -->
-        <div class="ht__table">
-          <div class="ht__thead" :style="{ gridTemplateColumns: gridTemplate }">
+        <!-- 表头底色画在 grid 容器上，容器宽度必须不小于全部列轨道之和：
+             轨道一旦溢出容器，溢出的那截既没有底色也没有分隔线，
+             表现为「表头一半有底色、一半没有」。 -->
+        <div class="ht__table" :style="{ minWidth: gridMinWidth }">
+          <div
+            class="ht__thead"
+            :style="{ gridTemplateColumns: gridTemplate, minWidth: gridMinWidth }"
+          >
             <span v-for="c in columns" :key="c.key" class="ht__th">{{ c.label }}</span>
           </div>
 
@@ -80,7 +86,7 @@
               v-for="(row, i) in pageRows"
               :key="i"
               class="ht__tr"
-              :style="{ gridTemplateColumns: gridTemplate }"
+              :style="{ gridTemplateColumns: gridTemplate, minWidth: gridMinWidth }"
               role="button"
               tabindex="0"
               :aria-label="`${row.code} ${row.summary ?? ''}`"
@@ -309,12 +315,44 @@ function setPageSize(s: number) {
  * ============================================================ */
 
 /**
- * 列宽模板：`minmax(最小宽, 占比fr)`；给了 `fixed` 的列按固定像素排。
- * 窄视口时轨道按最小宽撑开、容器横向滚动，列不会被压扁（时间戳不折行）。
+ * 列宽模板：`minmax(最小宽, 占比fr)`；给了 `fixed` 的列按固定宽排。
+ *
+ * 最小宽用**视口单位**而不是固定 px —— 弹窗本体是 `vw(1340)` 随视口缩放的，
+ * 列宽却写死 px，两者不同步：视口一窄（1920 → 1440），弹窗缩到 1005px 而列仍
+ * 要 1279px，表格横向溢出、容器被迫横向滚动。
+ *
+ * 横向溢出还有个连带后果：表头底色画在 grid 容器上，容器只有视口内那一段宽，
+ * 溢出到容器外的列轨道**不染色**，于是出现"表头一半有底色、一半没有"的断层。
+ *
+ * 改成视口单位后，列宽与弹窗同比缩放，字号走 `--min-scale` 也是同比缩放，
+ * 时间戳既不会被压扁截断，也不再需要横向滚动。
  */
+const DESIGN_WIDTH = 1920
+const DESIGN_HEIGHT = 1080
+
+/**
+ * 设计稿 px → 与字号同口径的缩放单位。
+ *
+ * 字号走 `--min-scale`（= min(100vw/1920, 100vh/1080)），字号下限锁 10px。
+ * 列宽若只跟 vw 走，视口变矮时字号被 10px 下限托住、列宽却继续按 vw 缩，
+ * 两者比例失配 → 文字被省略号截断。列宽与字号用同一个缩放因子，比例才恒定。
+ */
+function toScaledWidth(px: number): string {
+  return `calc(${px} * min(100vw / ${DESIGN_WIDTH}, 100vh / ${DESIGN_HEIGHT}))`
+}
+
+/** 各列最小宽之和：grid 容器的 min-width 用它，保证轨道全部落在容器内 */
+const gridMinWidth = computed(() =>
+  toScaledWidth(props.columns.reduce((sum, c) => sum + (c.fixed ?? c.minWidth), 0)),
+)
+
 const gridTemplate = computed(() =>
   props.columns
-    .map((c) => (c.fixed ? `${c.fixed}px` : `minmax(${c.minWidth}px, ${c.flex}fr)`))
+    .map((c) =>
+      c.fixed
+        ? toScaledWidth(c.fixed)
+        : `minmax(${toScaledWidth(c.minWidth)}, ${c.flex}fr)`,
+    )
     .join(' '),
 )
 
