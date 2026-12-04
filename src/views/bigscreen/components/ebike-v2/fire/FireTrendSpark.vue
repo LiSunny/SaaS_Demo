@@ -23,6 +23,15 @@
       stroke-linecap="round"
       vector-effect="non-scaling-stroke"
     />
+    <!-- 低限阈值虚线（设计稿 94:9962 / 9963 / 9967：#FFAFAF，2-2 虚线，贯穿整宽） -->
+    <line
+      v-if="thresholdY != null"
+      class="spark__threshold"
+      x1="0.5"
+      :y1="thresholdY"
+      :x2="W - 0.5"
+      :y2="thresholdY"
+    />
   </svg>
 </template>
 
@@ -30,8 +39,8 @@
 /**
  * 消防总览 · 迷你趋势面积图
  *
- * 设计稿 94:9962 / 94:9963 / 94:9967 的结构：一条平滑曲线 + 曲线下方渐变填充，
- * 画布 292×66（曲线占上 53.5px，填充一直到底部 65.5px）。
+ * 设计稿 94:9962 / 94:9963 / 94:9967 的结构：一条平滑曲线 + 曲线下方渐变填充
+ * + 一条贯穿整宽的低限阈值虚线，画布 292×66（曲线占上 53.5px，填充一直到底部 65.5px）。
  *
  * 为什么自己画而不是用 ECharts：
  *   - 设计稿里这三个图就是"纯曲线 + 面积"：没有坐标轴、没有图例、没有 tooltip，
@@ -59,6 +68,15 @@ const Y_AREA = 65.5
 const props = defineProps<{
   /** 趋势序列（24 个点） */
   series: number[]
+  /**
+   * 低限阈值（与 series 同单位）：画成贯穿整宽的虚线。
+   *
+   * 阈值会并入纵轴值域 —— 演示数据都落在正常工作区间（液位 32%~65%、
+   * 压力 0.3~0.85 MPa），而低限在其下方（20% / 0.1 MPa），不并入值域
+   * 这条线就永远落在图外。宁可曲线被压扁一点，也不把阈值画在假位置上。
+   * 不传则不画线。
+   */
+  threshold?: number
   /** 无障碍标签（读屏用） */
   ariaLabel?: string
 }>()
@@ -66,12 +84,14 @@ const props = defineProps<{
 /** 渐变 id 必须每实例唯一，否则同页多个图会互相覆盖 */
 const gid = `fire-trend-spark-${useId()}`
 
-/** 数据 → 画布坐标点 */
+/** 数据 → 画布坐标点；值域含阈值 */
 const points = computed(() => {
   const s = props.series.filter((v) => Number.isFinite(v))
   if (s.length < 2) return []
-  const min = Math.min(...s)
-  const max = Math.max(...s)
+  const thr = props.threshold
+  const hasThr = thr != null && Number.isFinite(thr)
+  const min = Math.min(...s, hasThr ? thr : Infinity)
+  const max = Math.max(...s, hasThr ? thr : -Infinity)
   const span = max - min || 1
   const x0 = 0.5
   const x1 = W - 0.5
@@ -80,6 +100,17 @@ const points = computed(() => {
     x: x0 + step * i,
     y: Y_BOTTOM - ((v - min) / span) * (Y_BOTTOM - Y_TOP),
   }))
+})
+
+/** 阈值线的 y（与曲线同一套值域换算）；无阈值时为 null */
+const thresholdY = computed(() => {
+  const thr = props.threshold
+  const s = props.series.filter((v) => Number.isFinite(v))
+  if (thr == null || !Number.isFinite(thr) || s.length < 2) return null
+  const min = Math.min(...s, thr)
+  const max = Math.max(...s, thr)
+  const span = max - min || 1
+  return Y_BOTTOM - ((thr - min) / span) * (Y_BOTTOM - Y_TOP)
 })
 
 /**
@@ -123,5 +154,14 @@ const areaPath = computed(() => {
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+/* 阈值虚线：设计稿 #FFAFAF、2px 实 2px 空、1px 线宽。
+   non-scaling-stroke 让线宽与虚线段长按屏幕像素算，不随 viewBox 拉伸变形。 */
+.spark__threshold {
+  stroke: #ffafaf;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  vector-effect: non-scaling-stroke;
 }
 </style>

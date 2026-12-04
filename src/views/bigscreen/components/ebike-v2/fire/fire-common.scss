@@ -89,6 +89,15 @@ $fire-text-meta: #789abf;
  */
 $fire-text-tag: #88a8ca;
 
+/**
+ * 警情列表文字（「消防用水监控」卡的三列：事件类型 / 位置 / 时间）。
+ *
+ * 设计稿 94:9927 / 94:9929 / 94:9928 三列同色 #96BEE9、13px。
+ * 单独定义一档而不是拿 L2 / L3 凑：它比 L2 标签色（#93afcc）亮半档、
+ * 比 L3 辅助色（#8fb0d8）亮一档，压在卡片玻璃底上实测约 7:1。
+ */
+$fire-text-list: #96bee9;
+
 // ===== 异常色 =====
 // 所有异常数据共用这一个红；不再按故障 / 预警分两档。
 $fire-anomaly: #ff8080;
@@ -142,6 +151,7 @@ $fire-min-size: 10;
   --fire-text-dim: #{$fire-text-dim};
   --fire-text-meta: #{$fire-text-meta};
   --fire-text-tag: #{$fire-text-tag};
+  --fire-text-list: #{$fire-text-list};
   --fire-text-bright: #{$fire-text-bright};
   --fire-pager-text: #{$fire-pager-text};
   --fire-toolbar-bg: #{$fire-toolbar-bg};

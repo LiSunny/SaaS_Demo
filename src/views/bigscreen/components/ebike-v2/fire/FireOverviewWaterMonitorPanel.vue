@@ -24,11 +24,9 @@
         <div class="wm__text">
           <div class="wm__name">
             <span class="wm__name-text">{{ m.name }}</span>
-            <svg class="wm__info" viewBox="0 0 12 12" width="13" height="13">
-              <title>{{ m.hint }}</title>
-              <circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.1" />
-              <path d="M6 3.1v3.3M6 8.5v.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-            </svg>
+            <!-- ⓘ 说明角标：设计稿 94:9858 原图导出（13×13，#8CBEF5），
+                 替换掉原先手写的 SVG —— 项目规矩是装饰元素一律用设计稿素材。 -->
+            <img class="wm__info" :src="INFO_ICON" :title="m.hint" alt="" />
           </div>
           <div class="wm__value">
             <span class="wm__num" :class="{ 'is-abnormal': m.abnormal }">{{ m.value }}</span>
@@ -38,6 +36,7 @@
         <FireTrendSpark
           class="wm__chart"
           :series="m.trend"
+          :threshold="m.threshold"
           :aria-label="`${m.name} 24 小时趋势`"
         />
       </div>
@@ -46,34 +45,29 @@
 
       <!-- ===== 最近警情：分区标题 + 更多入口 ===== -->
       <div class="wm__section">
-        <span class="wm__section-title">实时警情</span>
+        <span class="wm__section-title">最近警情</span>
         <span class="wm__more">更多 ›</span>
       </div>
 
-      <!-- ===== 警情列表：2 行式（角标 + 标题 + 时间 / 位置） =====
-           整条可点：点开警情弹窗看警情详情（设计稿 200:1296） -->
-      <div class="wm__list">
+      <!-- ===== 警情列表：单行三列（设计稿 94:9921）=====
+           每条一行：事件类型（定宽）+ 位置（占满）+ 时间（右对齐 120px），
+           13px #96BEE9，行高 26px，行间 3px，每行底部 1px 虚线（#234972，2-2）。
+           整行可点：点开警情弹窗看警情详情。 -->
+      <div class="wm__list" :style="{ '--wm-type-w': typeColWidth }">
         <div
           v-for="r in visibleRows"
           :key="r.key"
           class="wm__item"
           role="button"
           tabindex="0"
-          :aria-label="`查看警情详情：${r.badge} ${r.title}`"
+          :aria-label="`查看警情详情：${r.badge} ${r.title}，${r.location}，${r.time}`"
           @click="emit('alarmClick', r)"
           @keyup.enter="emit('alarmClick', r)"
           @keyup.space="emit('alarmClick', r)"
         >
-          <div class="wm__item-head">
-            <span class="wm__item-lead">
-              <span class="wm__badge">{{ r.badge }}</span>
-              <button type="button" class="wm__item-title" @click.stop="emit('alarmClick', r)">
-                {{ r.title }}
-              </button>
-            </span>
-            <span class="wm__item-time">{{ r.time }}</span>
-          </div>
+          <span class="wm__item-title">{{ r.title }}</span>
           <span class="wm__item-loc">{{ r.location }}</span>
+          <span class="wm__item-time">{{ r.time }}</span>
         </div>
       </div>
     </div>
@@ -84,17 +78,19 @@
 /**
  * 消防总览 · 消防用水监控
  *
- * 版式按 Figma 94:9824 左上卡（设计稿 521.8×462）重做：
+ * 版式按 Figma 94:9824 左上卡（设计稿 521.8×462）：
  *
- *   三行指标  每行：48.72×47.96 图标（设计稿原图导出）+ 名称(ⓘ 13×13)
+ *   三行指标  每行：48.72×47.96 图标（设计稿原图导出）+ 名称(ⓘ 13×13 原图)
  *                + 28px 数值 + 单位，右侧一张 291×65 的 24h 迷你趋势面积图
+ *                （曲线 + 面积 + 一条低限阈值虚线）
  *                图标 48.72 + 间距 16 + 文字列 126 + 间距 16 + 图 291 = 497.8
  *                正好铺满卡内容区（521.8 − 12×2）
  *   分隔线    1px
- *   分区标题  蓝色竖条 + 「最近警情（近 5 条）」15px + 右对齐「更多 ›」
- *   列表      单容器（底 rgba(0,31,60,.5)、圆角 4、内距 6px 8px）
- *             每条 2 行：① 胶囊角标 + 事件标题 + 右对齐完整时间戳 ② 位置
- *             行间 1px 虚线（#234972，2-2 虚线）
+ *   分区标题  蓝色竖条 + 「最近警情」15px + 右对齐「更多 ›」12px
+ *   列表      单容器（圆角 4、内距 6px 8px、行距 3px，设计稿无底色）
+ *             每条一行三列：事件类型（定宽）+ 位置（占满）+ 时间（右对齐 120px），
+ *             三列同 13px #96BEE9；行高 26px，每行底部 1px 虚线（#234972，2-2）
+ *             列表区 125px 正好放 4 条
  *
  * 数值与趋势口径见 water-metrics.ts：全部复用平台绑定表
  * （config/firewater-scene.ts）与点位解析，与组态画面、消防水系统监测页一致。
@@ -106,13 +102,16 @@
  * 与设计稿的有意偏离：
  *   1. 数值红色渐变的暗端用 #FF8080 而非设计稿的 #E5523F ——
  *      #E5523F 在卡片底色上实测仅 3.73:1，达不到 4.5:1 的 AA 底线。
- *   2. 单位「%」「MPa」用 L2 #A9C9EA 而非设计稿的 #8FB0D8：它与右上卡的
+ *   2. 单位「%」「MPa」用 L2 #93AFCC 而非设计稿的 #8FB0D8：它与右上卡的
  *      「件」、右下卡的「个」是同一个角色（核心数值后的单位），同页同角色同色。
- *   3. 角标文字 14px、设计稿 10px；「更多 ›」14px、设计稿 12px。
- *      全大屏字号下限 14px（fire-common.scss 的 $fire-min-size）。
- *   4. 列表显示 2 条：设计稿的列表区只有 125px 高（卡片 462 − 内容区起 326），
- *      放得下 2 条，第 3 条在设计稿里根本排不下。本卡随左列等分后高度 481，
- *      2 条各分到 62px，全部完整显示不裁切。
+ *   3. 列表第一列按最长标题定宽（见 typeColWidth），设计稿是固定 68px：
+ *      设计稿样例「欠压故障」只有 4 个字，现有 mock 标题最长 8 个字，
+ *      照 68px 排会截断；标题短时仍是设计稿的 68px。
+ *   4. 趋势图的阈值虚线取档案里的低限（液位 2 m = 20%、压力 0.1 MPa），
+ *      并把阈值并入纵轴值域 —— 演示数据都在正常工作区间内，不并入值域
+ *      这条线会落在图外。设计稿的虚线是静态图，没有标注含义。
+ *   5. 警情档位（预警 / 故障）不再在列表里显示：设计稿三列没有档位位，
+ *      档位仍留在数据里，点击整行弹出的警情详情仍会用到。
  */
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -124,6 +123,7 @@ import { WATER_ALARM_ROWS } from './fire-mock'
 import type { AlarmRow } from './fire-mock'
 import { buildWaterMetrics } from './water-metrics'
 import metricGauge from '@/assets/bigscreen/ebike-v2/fire/metric-gauge.png'
+import metricInfo from '@/assets/bigscreen/ebike-v2/fire/metric-info.svg'
 
 /**
  * 点击警情 → 由总览页弹出警情弹窗（设计稿 200:1296）
@@ -153,6 +153,9 @@ function goPumpRoom() {
 /** 指标图标：设计稿原图导出，三行共用同一枚（设计稿 94:9841 / 9866 / 9891 同素材） */
 const METRIC_ICON = metricGauge
 
+/** ⓘ 说明角标：设计稿 94:9858 原图导出（13×13） */
+const INFO_ICON = metricInfo
+
 /**
  * 设备档案与实时点位
  *
@@ -165,8 +168,8 @@ const { points } = storeToRefs(subsystem)
 /** 三项指标（含数值、单位、异常态、24h 趋势） */
 const metrics = computed(() => buildWaterMetrics(points.value, subsystem.getRuntime))
 
-/** 警情列表可见条数：与设计稿一致（列表区只放得下 2 条） */
-const VISIBLE_ROWS = 2
+/** 警情列表可见条数：与设计稿一致（列表区 125px 正好放 4 条 26px 行 + 3px 行距） */
+const VISIBLE_ROWS = 4
 
 /**
  * 警情列表：水系统专用（消防管网监控档案里的部件）
@@ -175,6 +178,18 @@ const VISIBLE_ROWS = 2
  * 里面有燃气预警、烟感误报这些非水系统告警，挂在水系统卡下会让值班员误读。
  */
 const visibleRows = computed(() => WATER_ALARM_ROWS.slice(0, VISIBLE_ROWS))
+
+/**
+ * 第一列（事件类型）定宽：设计稿是固定 68px（样例「欠压故障」4 个字），
+ * 而现有 mock 的标题最长 8 个字（「末端试水装置启动」），照 68px 排会被截断。
+ * 这里按可见行里最长标题的字数定宽（中文 1 字 = 1em），并以设计稿的 68px
+ * （≈5.2em @13px）为下限：标题短时仍是设计稿宽度，标题长时三列照样对齐、
+ * 不截断。em 跟着字号走，视口缩放时列宽与文字同步。
+ */
+const typeColWidth = computed(() => {
+  const longest = Math.max(...visibleRows.value.map((r) => [...r.title].length))
+  return `${Math.max(longest, 5.2)}em`
+})
 
 onMounted(() => {
   subsystem.loadSubsystem('pipeline')
@@ -259,7 +274,9 @@ onBeforeUnmount(() => {
 
 .wm__info {
   flex-shrink: 0;
-  color: var(--fire-text-sub);
+  width: 13px;
+  height: 13px;
+  display: block;
 }
 
 /* 数值行：高 40px（设计稿 EL-f5d9400b），基线对齐 */
@@ -330,41 +347,38 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 「更多 ›」：设计稿 #92DBFF，是可点入口，不占用文字色阶。
-   行高写死 1.2（16.8px）：不写默认 normal 会撑到 20px，把下方列表压低。 */
+/* 「更多 ›」：设计稿 #92DBFF / 12px，是可点入口，不占用文字色阶。
+   行高写死 1.2：不写默认 normal 会撑到 20px，把下方列表压低。 */
 .wm__more {
   font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
-  font-size: clamp(14px, calc(14 * var(--min-scale)), 14px);
+  font-size: clamp(10px, calc(12 * var(--min-scale)), 12px);
   line-height: 1.2;
   color: #92dbff;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-/* ===== 警情列表：单容器（设计稿 #94:9921） ===== */
+/* ===== 警情列表：单容器（设计稿 #94:9921）=====
+   内距 6px 8px、行距 3px、圆角 4px；设计稿这个容器没有底色，透出卡片玻璃底。 */
 .wm__list {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: vh(8);
+  gap: vh(3);
   padding: vh(6) vw(8);
   border-radius: vw(4);
-  background: rgba(0, 31, 60, 0.5);
   overflow: hidden;
 }
 
-/* 每条 2 行；行间虚线（设计稿 1px #234972，2-2 虚线）。
-   flex:1 让各条均分列表高度；子项 flex-shrink:0 兜底 ——
-   行高不够时宁可溢出，也不裁字。 */
+/* 每条一行：定高 26px（设计稿 EL-f6144359），行底 1px 虚线（#234972，2-2）。
+   设计稿的 6px 上下内距在定高 26px 下等价于"文字垂直居中"，这里直接用
+   align-items: center 表达，避免内距把内容盒压到 14px 裁字。 */
 .wm__item {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 vh(26);
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: vh(7);
-  padding: vh(6) 0;
+  align-items: center;
+  gap: vw(8);
   border-bottom: 1px dashed #234972;
   /* 可点：点开警情弹窗看详情 */
   cursor: pointer;
@@ -380,57 +394,36 @@ onBeforeUnmount(() => {
   outline-offset: -1px;
 }
 
-.wm__item-head,
-.wm__item-loc {
-  flex-shrink: 0;
-}
-
-.wm__item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: vw(8);
-  min-width: 0;
-}
-
-.wm__item-lead {
-  display: flex;
-  align-items: center;
-  gap: vw(16);
-  min-width: 0;
-}
-
-.wm__badge {
-  @include fire-badge(255, 128, 128, 0.16, 0.2);
-}
-
-.wm__item-title {
-  @include fire-label(15);
-  color: var(--fire-text-label);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* 标题做成按钮（整行可点的键盘入口）：复位浏览器默认按钮外观 */
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
+/* 三列同字号同色（设计稿 13px #96BEE9）：事件类型 / 位置 / 时间 */
+.wm__item-title,
+.wm__item-loc,
 .wm__item-time {
-  @include fire-sub(14);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
+  font-family: 'Alibaba PuHuiTi', 'PingFang SC', sans-serif;
+  font-size: clamp(10px, calc(13 * var(--min-scale)), 13px);
+  line-height: 1.2;
+  color: var(--fire-text-list);
   white-space: nowrap;
 }
 
-/* 位置：行内辅助信息，比标题弱一级 */
-.wm__item-loc {
-  @include fire-sub(14);
+/* 第一列：定宽（--wm-type-w 由脚本按最长标题算，见 typeColWidth） */
+.wm__item-title {
+  flex: 0 0 var(--wm-type-w, vw(68));
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* 第二列：占满剩余宽度，过长才省略 */
+.wm__item-loc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 第三列：定宽 120px 右对齐（设计稿 EL-64c77385） */
+.wm__item-time {
+  flex: 0 0 vw(120);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 </style>

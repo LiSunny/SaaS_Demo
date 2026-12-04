@@ -76,6 +76,14 @@ export interface WaterMetric {
   abnormal: boolean
   /** 24h 趋势（与主值同口径，逐点取组内最小） */
   trend: number[]
+  /**
+   * 低限阈值（与 trend 同单位）：趋势图上那条虚线。
+   *
+   * 取档案里该测点的 lowLimit（液位 2 m、压力 0.1 MPa），
+   * 液位按量程折算成百分比，与主值 / 趋势同一口径。
+   * 档案没配 lowLimit 时不给这条线，不凭空造阈值。
+   */
+  threshold?: number
 }
 
 /**
@@ -132,14 +140,17 @@ export function buildWaterMetrics(
     let value = raw.toFixed(metric?.precision ?? 2)
     let unit = metric?.unit ?? ''
     let trend = minPerIndex(members, getRuntime, row.metricKey)
+    /** 阈值虚线：档案里的低限，换算到与 trend 同一单位 */
+    let threshold = low
 
     if (row.value === 'levelPercent') {
       const rangeMax = metric?.range?.[1] ?? 100
       value = ((raw / rangeMax) * 100).toFixed(1)
       unit = '%'
       trend = trend.map((v) => (v / rangeMax) * 100)
+      if (low != null) threshold = (low / rangeMax) * 100
     }
 
-    return { key: row.key, name: row.name, hint: row.hint, value, unit, abnormal, trend }
+    return { key: row.key, name: row.name, hint: row.hint, value, unit, abnormal, trend, threshold }
   })
 }
