@@ -65,8 +65,13 @@
       @row-click="onHazardTableRowClick"
     />
 
-    <!-- ===== 隐患详情浮层（只读，含流转时间线） ===== -->
-    <EbikeV2HazardDetailDialog v-model="hazardDetailOpen" :hazard="currentHazard" />
+    <!-- ===== 隐患详情抽屉（只读，含整改前后照片与整改时间线） ===== -->
+    <EbikeV2HazardDetailDialog
+      v-model="hazardDetailOpen"
+      :hazard="currentHazard"
+      @back="backToHazardList"
+      @select="onHazardDetailSelect"
+    />
 
     <!-- ===== 核实处置反馈 ===== -->
     <Transition name="toast">
@@ -91,16 +96,20 @@ import EbikeV2AgentPanel from './components/ebike-v2/EbikeV2AgentPanel.vue'
 import EbikeV2HazardTableDialog from './components/ebike-v2/hazard/EbikeV2HazardTableDialog.vue'
 import EbikeV2HazardDetailDialog from './components/ebike-v2/hazard/EbikeV2HazardDetailDialog.vue'
 import {
-  HAZARD_ABNORMAL_STATUSES,
+  HAZARD_BADGE_COLORS,
+  HAZARD_DATE_FIELD,
   HAZARD_LIST_COLUMNS,
   HAZARD_LIST_FILTERS,
   HAZARD_LIST_ROWS,
-  TASK_ABNORMAL_STATUSES,
+  HAZARD_SEARCH_FIELDS,
+  TASK_BADGE_COLORS,
+  TASK_DATE_FIELD,
   TASK_LIST_COLUMNS,
   TASK_LIST_FILTERS,
   TASK_LIST_ROWS,
-  hazardListStats,
-  taskListStats,
+  TASK_SEARCH_FIELDS,
+  hazardListCards,
+  taskListCards,
 } from './components/ebike-v2/hazard/hazard-dialog'
 import { hazardOf, type HazardRow } from './components/ebike-v2/hazard/hazard-data'
 import EbikeV2RealTimeAlarm from './components/ebike-v2/pages/EbikeV2RealTimeAlarm.vue'
@@ -220,33 +229,60 @@ const hazardTableKind = ref<'hazard' | 'task'>('hazard')
 
 /**
  * 列表浮层配置：未闭环隐患与排查任务共用同一个渲染组件，
- * 差异全部落在 hazard-dialog.ts 的配置里（列 / 筛选 / 统计 / 异常值）。
+ * 差异全部落在 hazard-dialog.ts 的配置里（统计卡 / 列 / 筛选 / 角标配色 /
+ * 日期字段 / 搜索字段 / 版式变体）。
+ *
+ * 排查任务按设计稿 #245:4784「Dialog - 隐患排查任务」：标题、搜索占位、
+ * 工具条控件顺序（下拉在前）与任务版式变体都取自设计稿；数值仍是 mock 统计值。
  */
 const hazardTableConfig = computed(() =>
   hazardTableKind.value === 'task'
     ? {
-        title: '排查任务',
-        stats: taskListStats(),
+        title: '隐患排查任务',
+        variant: 'task' as const,
+        cards: taskListCards(),
         columns: TASK_LIST_COLUMNS,
         filters: TASK_LIST_FILTERS,
         rows: TASK_LIST_ROWS,
-        abnormalValues: TASK_ABNORMAL_STATUSES,
-        searchPlaceholder: '搜索任务编号 / 名称 / 区域',
+        badgeColors: TASK_BADGE_COLORS,
+        dateField: TASK_DATE_FIELD,
+        searchFields: TASK_SEARCH_FIELDS,
+        searchPlaceholder: '任务名称/计划名称',
       }
     : {
         title: '未闭环隐患',
-        stats: hazardListStats(),
+        variant: 'hazard' as const,
+        cards: hazardListCards(),
         columns: HAZARD_LIST_COLUMNS,
         filters: HAZARD_LIST_FILTERS,
         rows: HAZARD_LIST_ROWS,
-        abnormalValues: HAZARD_ABNORMAL_STATUSES,
-        searchPlaceholder: '搜索编号 / 描述 / 位置',
+        badgeColors: HAZARD_BADGE_COLORS,
+        dateField: HAZARD_DATE_FIELD,
+        searchFields: HAZARD_SEARCH_FIELDS,
+        searchPlaceholder: '描述/位置',
       },
 )
 
-/** 隐患详情浮层 */
+/** 隐患详情抽屉 */
 const hazardDetailOpen = ref(false)
 const hazardDetailKey = ref('')
+
+/**
+ * 抽屉顶栏「返回隐患列表」：关掉抽屉、回到未闭环隐患列表浮层。
+ *
+ * 设计稿的抽屉顶栏是「← 返回隐患列表」而不是「关闭」—— 详情是从列表行点进来的，
+ * 返回就该回到列表，而不是直接把人丢回总览。
+ */
+function backToHazardList() {
+  hazardDetailOpen.value = false
+  hazardTableKind.value = 'hazard'
+  hazardTableOpen.value = true
+}
+
+/** 抽屉顶栏「上一条 / 下一条」：换成相邻隐患，抽屉保持打开 */
+function onHazardDetailSelect(key: string) {
+  hazardDetailKey.value = key
+}
 
 /** 当前详情对象（按 key 取，取不到就不显示） */
 const currentHazard = computed(() => hazardOf(hazardDetailKey.value) ?? null)
