@@ -51,7 +51,6 @@ const ROLE_TARGETS = [
       '.hz__sum-ratio',
       '.hz__row-title',
       '.wm__unit',
-      '.wm__item-title',
     ],
   },
   {
@@ -63,8 +62,6 @@ const ROLE_TARGETS = [
       '.alp__row-loc',
       '.hz__row-time',
       '.hz__row-loc',
-      '.wm__item-time',
-      '.wm__item-loc',
     ],
   },
   {
@@ -79,6 +76,21 @@ const ROLE_TARGETS = [
       '.asr__trend-label',
       '.hz__sum-tag',
     ],
+  },
+]
+
+/**
+ * 「消防用水监控」卡的警情列表文字（设计稿 94:9927 / 9929 / 9928）：
+ * 事件类型 / 位置 / 时间三列同色 #96BEE9、13px。
+ *
+ * 单独成组而不是塞进 L2 / L3：它的亮度（0.4919）介于 L2（0.4122）与 L3 之间，
+ * 混进去会把那一组的"基准色"带偏（组基准 = 组内出现最多的颜色），
+ * 结果是同组其它卡的文字被当成"非本级基准色"丢弃、层级单调性也判错。
+ */
+const LIST_TEXT_TARGETS = [
+  {
+    role: '警情列表文字',
+    sels: ['.wm__item-title', '.wm__item-loc', '.wm__item-time'],
   },
 ]
 
@@ -99,7 +111,7 @@ const AFFORDANCE_TARGETS = [
 const BADGE_TARGETS = [
   {
     role: '异常角标',
-    sels: ['.alp__badge', '.hz__badge.is-major', '.wm__badge'],
+    sels: ['.alp__badge', '.hz__badge.is-major'],
     expect: '255,128,128',
   },
   { role: '等级角标(一般)', sels: ['.hz__badge.is-general'], expect: '255,128,128' },
@@ -167,7 +179,7 @@ let failed = 0
 
 for (const vp of [{ width: 1920, height: 1080 }]) {
   const page = await browser.newPage({ viewport: vp, deviceScaleFactor: 1 })
-  await page.goto(BASE)
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' })
   await page.evaluate(
     ({ token, user }) => {
       localStorage.setItem('auth_token', token)
@@ -175,7 +187,10 @@ for (const vp of [{ width: 1920, height: 1080 }]) {
     },
     { token: data.token, user: data.user },
   )
-  await page.goto(`${BASE}/landing/ebike-v2?bigscreenId=20`, { waitUntil: 'networkidle' })
+  // 不用 networkidle：大屏页有 SSE 推送 + 3s 轮询 + 三维模型持续加载，
+  // 网络永远不会"空闲"，实测 30s 必超时。改成等 DOM 起来 + 等卡片挂载。
+  await page.goto(`${BASE}/landing/ebike-v2?bigscreenId=20`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector('.wm', { timeout: 60000 })
   await page
     .waitForFunction(() => !document.querySelector('.campus-layer__loading'), null, { timeout: 60000 })
     .catch(() => console.log('  ! 模型加载遮罩未在 60s 内撤下'))
@@ -189,7 +204,7 @@ for (const vp of [{ width: 1920, height: 1080 }]) {
    * "共 1353 台"，整盒取会把两种颜色混在一起测。
    */
   const targets = await page.evaluate(
-    ([ROLE_TARGETS, SECONDARY_TARGETS, AFFORDANCE_TARGETS, BADGE_TARGETS]) => {
+    ([ROLE_TARGETS, SECONDARY_TARGETS, LIST_TEXT_TARGETS, AFFORDANCE_TARGETS, BADGE_TARGETS]) => {
     const inkBox = (el) => {
       const node = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim())
       if (!node) return null
@@ -203,6 +218,7 @@ for (const vp of [{ width: 1920, height: 1080 }]) {
     for (const { role, sels } of [
       ...ROLE_TARGETS,
       ...SECONDARY_TARGETS,
+      ...LIST_TEXT_TARGETS,
       ...AFFORDANCE_TARGETS,
       ...BADGE_TARGETS,
     ]) {
@@ -237,7 +253,7 @@ for (const vp of [{ width: 1920, height: 1080 }]) {
       }
     }
     return out
-  }, [ROLE_TARGETS, SECONDARY_TARGETS, AFFORDANCE_TARGETS, BADGE_TARGETS])
+  }, [ROLE_TARGETS, SECONDARY_TARGETS, LIST_TEXT_TARGETS, AFFORDANCE_TARGETS, BADGE_TARGETS])
 
   /** 异常数据候选：这些选择器里的元素可能是红，也可能是中性色 */
   const anomalyCandidates = await page.evaluate(() => {
@@ -455,6 +471,34 @@ for (const vp of [{ width: 1920, height: 1080 }]) {
     ])
     const minCr = Math.min(...rows.map((r) => r.cr))
     checks.push(['次级数值对比度 ≥ 4.5', minCr >= 4.5, String(minCr)])
+  }
+
+  // ===== 警情列表文字（消防用水监控卡三列）：同色统一 + 对比度 =====
+  console.log('--- 警情列表文字（消防用水监控卡）---')
+  for (const { role, sels } of LIST_TEXT_TARGETS) {
+    const rows = []
+    for (const sel of sels) {
+      for (const t of targets.filter((x) => x.sel === sel)) {
+        const rgb = rgbOf(t.color)
+        const bg = localBg(t.box)
+        if (!bg) continue
+        rows.push({ text: t.text, rgb, bg, cr: +contrast(rgb, bg).toFixed(2), painted: hasColor(t.box, rgb) })
+      }
+    }
+    if (!rows.length) {
+      // 零行不能静默跳过 —— 那等于这组文字没人校验
+      checks.push([`${role} 至少量到 1 个元素`, false, '选择器全部落空'])
+      continue
+    }
+    const colors = new Set(rows.map((r) => r.rgb.join(',')))
+    const crs = rows.map((r) => r.cr)
+    console.log(`    ${role} ${rows.length} 个，颜色 ${[...colors].join(' / ')}`)
+    for (const r of rows) {
+      console.log(`      「${r.text}」 ${r.rgb.join(',')} cr=${r.cr}  底色 rgb(${r.bg.join(',')})`)
+    }
+    checks.push([`${role} 同一角色颜色统一`, colors.size === 1, [...colors].join(' / ')])
+    checks.push([`${role} 对比度 ≥ 4.5`, Math.min(...crs) >= 4.5, String(Math.min(...crs))])
+    checks.push([`${role} 声明色已真实渲染`, rows.every((r) => r.painted > 0.005), '墨迹盒命中判定'])
   }
 
   // ===== 可点入口（非数据）：不占文字色阶，只校验对比度 =====

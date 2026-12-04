@@ -373,9 +373,12 @@ onBeforeUnmount(() => {
 
 /* 每条一行：定高 26px（设计稿 EL-f6144359），行底 1px 虚线（#234972，2-2）。
    设计稿的 6px 上下内距在定高 26px 下等价于"文字垂直居中"，这里直接用
-   align-items: center 表达，避免内距把内容盒压到 14px 裁字。 */
+   align-items: center 表达，避免内距把内容盒压到 14px 裁字。
+   flex: 0 1 —— 空间够就是 26px；本卡实际比设计稿矮 2px（列表区 123 vs 125）时
+   允许每行让出不到 1px，行底虚线不会被容器裁掉；min-height 兜住文字所需高度。 */
 .wm__item {
-  flex: 0 0 vh(26);
+  flex: 0 1 vh(26);
+  min-height: vh(22);
   display: flex;
   align-items: center;
   gap: vw(8);
