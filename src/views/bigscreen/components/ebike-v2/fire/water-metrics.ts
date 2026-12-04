@@ -77,7 +77,7 @@ export interface WaterMetric {
   /** 24h 趋势（与主值同口径，逐点取组内最小） */
   trend: number[]
   /**
-   * 低限阈值（与 trend 同单位）：趋势图上那条虚线。
+   * 低限阈值（与 trend 同单位）：趋势图上那条垂直居中的虚线。
    *
    * 取档案里该测点的 lowLimit（液位 2 m、压力 0.1 MPa），
    * 液位按量程折算成百分比，与主值 / 趋势同一口径。
@@ -127,7 +127,15 @@ export function buildWaterMetrics(
       .filter((v): v is number => v !== undefined)
     if (!values.length) {
       // 没有点位就没有数值可谈：显示 '--'，不拿 0 冒充。
-      return { key: row.key, name: row.name, hint: row.hint, value: '--', unit: '', abnormal: false, trend: [] }
+      return {
+        key: row.key,
+        name: row.name,
+        hint: row.hint,
+        value: '--',
+        unit: '',
+        abnormal: false,
+        trend: [],
+      }
     }
 
     const raw = Math.min(...values)

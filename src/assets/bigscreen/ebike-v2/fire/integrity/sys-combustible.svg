@@ -1,0 +1,7 @@
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- 可燃气体监控：lucide「flame」（ISC），线性风格。
+     设计稿 80:4933 只有 8 个系统，没有可燃气体素材，故取项目图标库补一枚。
+     描边 2.2 是按 24 画布折算到 14×14 后的 1.28，与其余设计稿原图的 1.275 同档；
+     颜色 #A0BDD8 同其余系统图标。 -->
+<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke="#A0BDD8"/>
+</svg>

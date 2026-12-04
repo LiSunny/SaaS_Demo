@@ -115,10 +115,16 @@ export interface SystemRow {
 }
 
 /**
- * 8 个系统的汇总（前三有档案 → 台数为真值；后五待接入）
+ * 9 个系统的汇总（前三有档案 → 台数为真值；后六待接入）
  *
  * 系统名用设计稿 70:703 的全称（消防用水监测 / 气体灭火系统 …），
  * 短名只留在同页其他卡片里（消防保障卡按四大系统分组，用短名）。
+ *
+ * 第 9 个「可燃气体监控」不在设计稿 80:4933 里，是用户 2026-12-04 要求补的：
+ * 平台档案（config/subsystem-profiles.ts）目前只有 pipeline / gas / smoke 三个系统，
+ * 没有它的档案，因此与后五个一样标「待接入」，不编台数与完好率。
+ *
+ * 9 个系统一屏放不下（2 列 4 行 = 8 格），卡片按 8 个一页横向分页、自动轮播。
  */
 export const SYSTEM_ROWS: SystemRow[] = [
   { key: 'water', name: '消防用水监测', icon: 'water', total: deviceTotal('pipeline'), normal: 0, alarm: 8, fault: 7, offline: 16, rate: 0, pending: false },
@@ -129,6 +135,7 @@ export const SYSTEM_ROWS: SystemRow[] = [
   { key: 'evac', name: '应急疏散救援', icon: 'evac', total: 0, normal: 0, alarm: 0, fault: 0, offline: 0, rate: 0, pending: true },
   { key: 'power', name: '消防电源监控', icon: 'power', total: 0, normal: 0, alarm: 0, fault: 0, offline: 0, rate: 0, pending: true },
   { key: 'elec', name: '电气火灾监控', icon: 'elec', total: 0, normal: 0, alarm: 0, fault: 0, offline: 0, rate: 0, pending: true },
+  { key: 'combustible', name: '可燃气体监控', icon: 'combustible', total: 0, normal: 0, alarm: 0, fault: 0, offline: 0, rate: 0, pending: true },
 ]
 
 // 完好率与正常台数由台数与故障/离线数算出，不手写百分比。

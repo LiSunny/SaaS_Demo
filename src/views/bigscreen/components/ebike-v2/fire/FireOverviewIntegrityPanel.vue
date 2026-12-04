@@ -60,24 +60,37 @@
         <span class="iip__more">更多 ›</span>
       </div>
 
-      <!-- ===== 8 个系统：2 列 4 行，每格两行（图标 + 系统名 / 完好率 + 占比条 + 百分比） ===== -->
-      <div class="iip__systems">
-        <div v-for="(row, ri) in sysRows" :key="ri" class="iip__sys-row">
-          <div v-for="r in row" :key="r.key" class="iip__sys">
-            <div class="iip__sys-head">
-              <img class="iip__sys-icon" :src="SYS_ICONS[r.icon]" alt="" />
-              <span class="iip__sys-name" :title="r.name">{{ r.name }}</span>
-              <!-- 设计稿第一行右侧没有台数；只有尚未建档案的系统标「待接入」 -->
-              <span v-if="r.pending" class="iip__sys-pending">待接入</span>
-            </div>
-            <div class="iip__sys-foot">
-              <span class="iip__sys-label">完好率</span>
-              <span class="iip__sys-bar">
-                <i v-if="!r.pending" :style="{ width: normalWidth(r) }" />
-              </span>
-              <span class="iip__sys-rate" :class="{ 'is-pending': r.pending }">
-                {{ r.pending ? '—' : `${r.rate.toFixed(1)}%` }}
-              </span>
+      <!-- ===== 9 个系统：每页 8 个（2 列 4 行），横向分页、5 秒自动轮播 ===== -->
+      <div
+        class="iip__systems"
+        role="group"
+        aria-label="各系统状态详情，可左右翻页"
+        tabindex="0"
+        @mouseenter="pause"
+        @mouseleave="resume"
+        @wheel="onWheel"
+        @keydown="onKeydown"
+      >
+        <div class="iip__track" :style="{ transform: `translateX(-${page * 100}%)` }">
+          <div v-for="(rows, pi) in pages" :key="pi" class="iip__page">
+            <div v-for="(row, ri) in rows" :key="ri" class="iip__sys-row">
+              <div v-for="r in row" :key="r.key" class="iip__sys">
+                <div class="iip__sys-head">
+                  <img class="iip__sys-icon" :src="SYS_ICONS[r.icon]" alt="" />
+                  <span class="iip__sys-name" :title="r.name">{{ r.name }}</span>
+                  <!-- 设计稿第一行右侧没有台数；只有尚未建档案的系统标「待接入」 -->
+                  <span v-if="r.pending" class="iip__sys-pending">待接入</span>
+                </div>
+                <div class="iip__sys-foot">
+                  <span class="iip__sys-label">完好率</span>
+                  <span class="iip__sys-bar">
+                    <i v-if="!r.pending" :style="{ width: normalWidth(r) }" />
+                  </span>
+                  <span class="iip__sys-rate" :class="{ 'is-pending': r.pending }">
+                    {{ r.pending ? '—' : `${r.rate.toFixed(1)}%` }}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -110,6 +123,8 @@
  *   8 系统  2 列 4 行卡片（底 rgba(0,31,60,.5)、描边 1px #002C51、圆角 4、内距 8、行距 8）
  *           每格两行：① 14×14 图标 + 系统全称 14px（设计稿右侧没有台数）
  *                     ② 「完好率」14px + 占比条 4px + 右对齐百分比 14px
+ *           用户 2026-12-04 追加第 9 个「可燃气体监控」：一屏放不下，按 8 个一页
+ *           横向分页、5 秒自动轮播、悬停暂停（详见下方「分页轮播」段）
  *
  * 数值口径：完好率 =（总数 − 故障 − 离线）/ 总数，由 `fire-mock.ts` 算出，不手写百分比；
  * 状态环与图例用同一口径的三态分布（正常 / 故障 / 离线），三项之和恒为 100%。
@@ -117,11 +132,13 @@
  * 与设计稿的偏离（均有理由，勿"顺手改回去"）：
  *   1. 5 个尚未建档案的系统不编数据：进度条留空、百分比写「—」、名称后标「待接入」。
  *      设计稿 8 格全是 98.0%，那是占位值；本卡沿用项目"不用 mock 数字冒充"的规则。
+ *      第 9 个「可燃气体监控」平台也没有档案，同样标「待接入」。
  *   2. 完好率低于目标时主数值转异常红（设计稿只有蓝渐变一种态）。
  *   3. 环与图例的故障橙 / 离线灰按设计稿取色，与本页「异常统一一个红」的旧口径不同 ——
  *      用户 2026-12-04 明确要求本卡照最新设计稿。
+ *   4. 「可燃气体监控」不在设计稿里，图标取项目图标库 lucide 的 flame（线性、描边与颜色已对齐）。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import EbikeV2Card from '../EbikeV2Card.vue'
 import FireDonut from './FireDonut.vue'
 import FireInfoTip from './FireInfoTip.vue'
@@ -143,6 +160,7 @@ import sysDoor from '@/assets/bigscreen/ebike-v2/fire/integrity/sys-door.svg'
 import sysEvac from '@/assets/bigscreen/ebike-v2/fire/integrity/sys-evac.svg'
 import sysPower from '@/assets/bigscreen/ebike-v2/fire/integrity/sys-power.svg'
 import sysElec from '@/assets/bigscreen/ebike-v2/fire/integrity/sys-elec.svg'
+import sysCombustible from '@/assets/bigscreen/ebike-v2/fire/integrity/sys-combustible.svg'
 
 /** 系统图标：设计稿原图导出（14×14 线性，#A0BDD8），不自绘 */
 const SYS_ICONS: Record<string, string> = {
@@ -154,6 +172,8 @@ const SYS_ICONS: Record<string, string> = {
   evac: sysEvac,
   power: sysPower,
   elec: sysElec,
+  /** 设计稿没有可燃气体素材，取项目图标库 lucide 的 flame（同为线性，描边与颜色已对齐） */
+  combustible: sysCombustible,
 }
 
 /** ⓘ 说明气泡文案（设计稿 #226:1333 / #226:1348） */
@@ -172,7 +192,7 @@ const donutSegments = computed(() =>
   OVERALL_DIST.filter((d) => d.count > 0).map((d) => ({ value: d.ratio, color: d.color })),
 )
 
-/** 8 个系统按 2 列切成 4 行 */
+/** 9 个系统按 2 列切成 5 行（4 行满 + 1 行只有可燃气体监控），再按 8 个一页分组 */
 const sysRows = computed(() => {
   const rows: SystemRow[][] = []
   for (let i = 0; i < SYSTEM_ROWS.length; i += 2) rows.push(SYSTEM_ROWS.slice(i, i + 2))
@@ -184,6 +204,84 @@ function normalWidth(r: SystemRow): string {
   if (!r.total) return '0%'
   return `${((r.normal / r.total) * 100).toFixed(2)}%`
 }
+
+/* ============================================================
+ * 分页轮播
+ *
+ * 9 个系统一屏放不下（设计稿是 2 列 4 行 = 8 格），按 8 个一页横向分页：
+ *   第 1 页 8 个，第 2 页 1 个（可燃气体监控）
+ * 每 5 秒自动切到下一页，鼠标悬停时暂停；横向滚轮 / 左右方向键可手动翻页。
+ * 只有一页时不启动定时器，也不响应翻页。
+ * ============================================================ */
+
+/** 每页 8 个（2 列 × 4 行），与设计稿 80:4933 的版式一致 */
+const PAGE_SIZE = 8
+const AUTOPLAY_MS = 5000
+
+const pages = computed<SystemRow[][][]>(() => {
+  const out: SystemRow[][][] = []
+  for (let i = 0; i < sysRows.value.length; i += PAGE_SIZE / 2) {
+    out.push(sysRows.value.slice(i, i + PAGE_SIZE / 2))
+  }
+  return out
+})
+const pageCount = computed(() => pages.value.length)
+const page = ref(0)
+
+/** 系统开了「减少动态效果」时不自动轮播，仍可手动翻页 */
+const reduceMotion =
+  typeof window !== 'undefined' &&
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+
+let timer: number | undefined
+let hovered = false
+
+function stop() {
+  if (timer !== undefined) {
+    window.clearInterval(timer)
+    timer = undefined
+  }
+}
+
+function start() {
+  stop()
+  if (reduceMotion || pageCount.value < 2 || hovered) return
+  timer = window.setInterval(() => go(1), AUTOPLAY_MS)
+}
+
+function go(delta: number) {
+  if (pageCount.value < 2) return
+  page.value = (page.value + delta + pageCount.value) % pageCount.value
+}
+
+/** 悬停暂停：值班员正在看某一页时不打断 */
+function pause() {
+  hovered = true
+  stop()
+}
+
+function resume() {
+  hovered = false
+  start()
+}
+
+/** 横向滚轮 / 触控板横滑翻页；纵向滚轮不拦（大屏本身不滚动，但别误触） */
+let wheelLock = false
+function onWheel(ev: WheelEvent) {
+  if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return
+  if (Math.abs(ev.deltaX) < 12 || wheelLock) return
+  wheelLock = true
+  go(ev.deltaX > 0 ? 1 : -1)
+  window.setTimeout(() => (wheelLock = false), 500)
+}
+
+function onKeydown(ev: KeyboardEvent) {
+  if (ev.key === 'ArrowRight') go(1)
+  else if (ev.key === 'ArrowLeft') go(-1)
+}
+
+onMounted(start)
+onBeforeUnmount(stop)
 </script>
 
 <style lang="scss" scoped>
@@ -411,19 +509,42 @@ function normalWidth(r: SystemRow): string {
   flex-shrink: 0;
 }
 
-/* ===== 8 个系统：设计稿 #80:4998（2 列 4 行，行距 8） ===== */
+/* ===== 系统列表：设计稿 #80:4998（2 列 4 行、行距 8），9 个系统按 8 个一页横向分页 ===== */
 .iip__systems {
-  display: flex;
-  flex-direction: column;
-  gap: vh(8);
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+  /* 键盘可聚焦：左右方向键翻页 */
+  outline: none;
+
+  &:focus-visible {
+    outline: 1px solid rgba(96, 200, 255, 0.6);
+    outline-offset: 2px;
+  }
+}
+
+/* 横向轨道：一页占满一屏宽度，translateX 整屏切换 */
+.iip__track {
+  display: flex;
+  height: 100%;
+  transition: transform 0.5s ease;
+}
+
+.iip__page {
+  flex: 0 0 100%;
+  min-width: 0;
+  /* 固定 4 行 × 2 列的网格：某一页系统不足 8 个时（目前第 2 页只有 1 个），
+     空位就是空位 —— 卡片留在第几行第几列就占第几行第几列，尺寸与满页完全一致，
+     不会被拉伸、也不会被居中。 */
+  display: grid;
+  grid-template-rows: repeat(4, 1fr);
+  gap: vh(8);
 }
 
 .iip__sys-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: vw(8);
-  flex: 1;
   min-height: 0;
 }
 
@@ -432,8 +553,8 @@ function normalWidth(r: SystemRow): string {
    描边不是装饰：卡底与卡片玻璃底只差一档，没有这条 1px 边，
    8 个卡会糊成一片，看不出是 8 个独立条目。 */
 .iip__sys {
-  flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
